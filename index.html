@@ -607,7 +607,7 @@ function battalionLayout(members,shape,f,l){
  const out=new Map(),n=members.length;if(!n)return out;
  const spacing=Math.max(21,...members.map(u=>mounted(u)?37:types[u.k].r*2+5));
  const lateral=u=>u.x*l.x+u.y*l.y,forward=u=>u.x*f.x+u.y*f.y;const tie=(a,b)=>a.y-b.y||(a.side?W-a.x:a.x)-(b.side?W-b.x:b.x)||a.k-b.k||a.id-b.id;
- const sort=(a,b)=>layoutRank(a)-layoutRank(b)||(layoutRank(a)===3?types[a.k].a-types[b.k].a:0)||lateral(a)-lateral(b)||tie(a,b);
+ const sort=(a,b)=>layoutRank(a)-layoutRank(b)||(layoutRank(a)===3?types[a.k].a-types[b.k].a:0)||(Math.abs(forward(b)-forward(a))>1e-7?forward(b)-forward(a):tie(a,b));
  const sorted=[...members].sort(sort);
  if(shape==='ring'||shape==='square'){
    const outer=sorted.filter(u=>layoutRank(u)<3),inner=sorted.filter(u=>layoutRank(u)>=3);
