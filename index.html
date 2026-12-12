@@ -924,10 +924,10 @@ function assignArmyObjectives(g,own,enemy,ctx,threats,ratio,contact){
  const strength=new Map(targets.map(x=>[x.id,Math.max(.8,aiStrength(x.members))])),allocated=new Map(),next=new Map(),protectedBy=new Set();
  const rear=groups.filter(q=>q.traits.shooters>.4||q.traits.support>.45||q.traits.siege>.35);
  const front=groups.filter(q=>q.traits.foot>.45&&q.traits.support<.55);
-  const threatened=groups.map(q=>{const e=aiNearest(q.center,enemy.list),near=enemy.list.filter(u=>dist(u,q.center)<140),friendly=own.list.filter(u=>dist(u,q.center)<140),pressure=aiStrength(near)/Math.max(.5,aiStrength(friendly));return {q,e,pressure,urgency:pressure*55+(q.squad.commander?.request?65:0)+(q.traits.shooters>.4||q.traits.support>.45?45:0)-e.d*.45};}).filter(x=>x.e.hit&&x.e.d<150&&(rear.includes(x.q)||x.q.squad.commander?.request)&&(x.pressure>1.05||x.q.squad.commander?.request&&x.pressure>.85)).sort((a,b)=>b.urgency-a.urgency);
+  const threatened=groups.map(q=>{const e=aiNearest(q.center,enemy.list),near=enemy.list.filter(u=>dist(u,q.center)<140),friendly=own.list.filter(u=>dist(u,q.center)<140),pressure=aiStrength(near)/Math.max(.5,aiStrength(friendly));return {q,e,pressure,urgency:pressure*55+(q.squad.commander?.request?65:0)+(q.traits.shooters>.4||q.traits.support>.45?45:0)-e.d*.45};}).filter(x=>x.e.hit&&x.e.d<150&&(rear.includes(x.q)||x.q.squad.commander?.request)&&x.pressure>.65).sort((a,b)=>b.urgency-a.urgency);
  // Assign only as many relief groups as the threatened sectors need.
  const relief=new Map();
- for(const x of threatened){const options=front.filter(q=>q.id!==x.q.id&&!relief.has(q.id)&&q.traits.health>.5&&dist(q.center,x.q.center)<260&&aiNearest(q.center,enemy.list).d>85).map(q=>{const length=routeDistance(q.members[0],x.q.center),eta=length/Math.max(12,q.traits.pace||30);return {q,eta,score:eta-2*q.traits.antiCavalry-1.5*q.traits.health-(g.reserves.has(q.id)?2:0),length};}).filter(x=>Number.isFinite(x.length)&&x.eta<6.5).sort((a,b)=>a.score-b.score).map(x=>x.q);
+ for(const x of threatened){const options=front.filter(q=>q.id!==x.q.id&&!relief.has(q.id)&&q.traits.health>.42&&dist(q.center,x.q.center)<330&&aiNearest(q.center,enemy.list).d>45).map(q=>{const length=routeDistance(q.members[0],x.q.center),eta=length/Math.max(12,q.traits.pace||30);return {q,score:eta-2*q.traits.antiCavalry-1.5*q.traits.health-(g.reserves.has(q.id)?2:0),length};}).filter(x=>Number.isFinite(x.length)).sort((a,b)=>a.score-b.score).map(x=>x.q);
    if(options.length){const q=options[0];relief.set(q.id,x);if(g.reserves.has(q.id)&&!g.reserveCommitted.has(q.id))g.operationStats.reserve++;g.reserveCommitted.add(q.id);}}
  function allocate(q,mission,target,anchor=null){
    const w=wing.get(q.id),old=g.assignments.get(q.id);
@@ -1100,14 +1100,14 @@ function coordinateOperations(g,own,enemy,decisions){
    let op=g.operations.get(q.id);
    const assigned=enemy.targets.find(x=>x.id===a.targetId),target=op?enemy.targets.find(x=>x.id===op.targetId):assigned;
    const near=aiNearest(q.center,enemy.list),local=enemy.list.filter(u=>dist(u,q.center)<85),localPower=aiStrength(local);
-   if(op&&(!target||!ready(q)||localPower>aiStrength(q.members)*1.9&&near.d<48)){
+   if(op&&(!target||!ready(q)||localPower>aiStrength(q.members)*1.7&&near.d<65||c.idle>=12)){
      if(op.phase!=='attack')g.operationStats.canceled++;g.operations.delete(q.id);op=null;continue;
    }
    if(!op&&a.mission==='flank'&&assigned&&q.traits.mounted>.5&&ready(q)&&near.d>95&&assigned.traits.antiCavalry<.5){
      const side=a.wing==='left'?-1:a.wing==='right'?1:Math.sign((q.center.x-assigned.center.x)*l.x+(q.center.y-assigned.center.y)*l.y)||1;
-     const extent=Math.max(45,...assigned.members.map(u=>Math.abs((u.x-assigned.center.x)*l.x+(u.y-assigned.center.y)*l.y))),span=Math.min(195,extent+65);
+     const extent=Math.max(65,...assigned.members.map(u=>Math.abs((u.x-assigned.center.x)*l.x+(u.y-assigned.center.y)*l.y))),span=Math.min(220,extent+80);
      const points=[side,-side].map(sign=>{
-       const p=commanderPoint(q.members[0],{x:assigned.center.x-axis.x*100+l.x*sign*span,y:assigned.center.y-axis.y*100+l.y*sign*span});
+       const p=commanderPoint(q.members[0],{x:assigned.center.x-axis.x*140+l.x*sign*span,y:assigned.center.y-axis.y*140+l.y*sign*span});
        const stage=commanderPoint(q.members[0],{x:assigned.center.x-axis.x*5+l.x*sign*span,y:assigned.center.y-axis.y*5+l.y*sign*span});
        const guide=q.members[0],length=routeDistance(guide,p),second=routeDistance({...guide,x:p.x,y:p.y,routeMemo:null},stage),risk=enemy.list.filter(e=>dist(e,p)<80||dist(e,stage)<65).length;
        return {sign,p,stage,score:length+second*.7+risk*65};
@@ -1119,13 +1119,13 @@ function coordinateOperations(g,own,enemy,decisions){
    if(op.phase==='attack') {if(near.d<55||c.kind==='withdraw'||c.kind==='regroup'){g.operations.delete(q.id);continue;}c.kind='attack';c.reason='Coordinated flank released';c.targetId=e.id;c.target={...e.center};c.goal=commanderPoint(q.members[0],e.center);c.operation='attack';continue;}
    const progress=dist(q.center,op.goal);
    op.idle=progress<op.best-4?0:op.idle+1;op.best=Math.min(op.best,progress);
-   if(op.idle>18&&op.phase!=='ready'||op.phase==='ready'&&op.idle>18){g.operationStats.canceled++;g.operations.delete(q.id);continue;}
+   if(op.idle>15&&op.phase!=='ready'||op.phase==='ready'&&op.idle>22){g.operationStats.canceled++;g.operations.delete(q.id);continue;}
    // Follow a moving objective without repeatedly restarting the route.
    if(dist(e.center,op.origin)>65){const dx=e.center.x-op.origin.x,dy=e.center.y-op.origin.y;op.goal=commanderPoint(q.members[0],{x:op.goal.x+dx,y:op.goal.y+dy});op.stage=commanderPoint(q.members[0],{x:op.stage.x+dx,y:op.stage.y+dy});op.origin={...e.center};op.best=dist(q.center,op.goal);op.idle=0;}
    const lateral=((q.center.x-e.center.x)*l.x+(q.center.y-e.center.y)*l.y)*op.side,depth=(q.center.x-e.center.x)*axis.x+(q.center.y-e.center.y)*axis.y;
    if(op.phase==='approach'&&(progress<45||lateral>op.span*.72)){op.phase='stage';op.goal=op.stage;op.best=dist(q.center,op.goal);op.idle=0;}
    if(op.phase==='stage'&&(dist(q.center,op.goal)<45||lateral>op.span*.65&&depth>-65)){op.phase='ready';g.operationStats.staged++;op.idle=0;}
-   const pin=own.groups.filter(x=>x.id!==q.id&&x.traits.foot>.45&&ready(x)&&dist(x.center,e.center)<260&&dist(x.center,e.center)<aiNearest(x.center,enemy.list).d+125);
+   const pin=own.groups.filter(x=>x.id!==q.id&&x.traits.foot>.45&&ready(x)&&dist(x.center,e.center)<320);
    const pinned=pin.some(x=>x.members.some(u=>e.members.some(v=>bodyGap(u,v)<types[u.k].a+12)));
    const fire=own.groups.some(x=>x.traits.shooters>.4&&x.members.some(u=>types[u.k].shot&&e.members.some(v=>bodyGap(u,v)<types[u.k].a&&!blocker(u.x,u.y,v.x,v.y,0,true))));
    const isolated=enemy.targets.filter(x=>x.id!==e.id&&dist(x.center,e.center)<135).length===0;
@@ -1133,7 +1133,7 @@ function coordinateOperations(g,own,enemy,decisions){
    else {c.kind=op.phase==='ready'?'hold':'flank';c.reason=op.phase==='ready'?'Flank ready; waiting for contact':'Committed flank '+op.phase;c.goal={...op.goal};}
    c.targetId=e.id;c.target={...e.center};c.operation=op.phase;c.committed=op.phase==='attack';
    // Assign a reachable frontline partner to pin the same target, without overwriting emergencies.
-   if(op.phase!=='attack'&&pin.length){const partner=pin.sort((a,b)=>dist(a.center,e.center)-dist(b.center,e.center))[0],p=next.get(partner.id);if(p&&!['withdraw','regroup','intercept','engage','hold'].includes(p.kind)&&(!p.operation||p.targetId===e.id)){p.kind='attack';p.reason='Pin enemy for flanking force';p.targetId=e.id;p.target={...e.center};p.goal=commanderPoint(partner.members[0],e.center);p.operation='pin';}}
+   if(op.phase!=='attack'&&pin.length){const partner=pin.sort((a,b)=>dist(a.center,e.center)-dist(b.center,e.center))[0],p=next.get(partner.id);if(p&&!['withdraw','regroup','intercept','engage'].includes(p.kind)){p.kind='attack';p.reason='Pin enemy for flanking force';p.targetId=e.id;p.target={...e.center};p.goal=commanderPoint(partner.members[0],e.center);p.operation='pin';}}
  }
 }
 function updateCommanders(){
