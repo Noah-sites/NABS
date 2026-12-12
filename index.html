@@ -458,12 +458,21 @@ function cavalryPassStep(u,t,dt,pressure){
 }
 // Real body contact redirects part of a moving horse's momentum sideways into infantry.
 // Collision correction still runs; no unit or obstacle is made non-solid.
+// Select an orbit by open space and local threats, not global unit ID parity.
+function horseArcherOrbit(u){
+ if(u.orbitSign&&elapsed<(u.orbitUntil||0))return u.orbitSign;
+ const lx=-Math.sin(u.angle),ly=Math.cos(u.angle);
+ const score=sign=>{const p={x:u.x+lx*sign*48,y:u.y+ly*sign*48};let n=0;if(p.x<30||p.x>W-30||p.y<30||p.y>H-30||blocker(u.x,u.y,p.x,p.y,15))n-=200;
+ for(const e of units){if(e===u||e.h<=0||e.routed)continue;const d=dist(p,e);if(d<85)n-=(85-d)*(e.side===u.side?.35:1);}
+ return n;};
+ const a=score(1),b=score(-1);u.orbitSign=Math.abs(a-b)<8?(u.orbitSign||(Math.random()<.5?1:-1)):a>b?1:-1;u.orbitUntil=elapsed+.65;return u.orbitSign;
+}
 function cavalryContact(u,e){
  const p=u.chargePass;if(u.k!==5||!p||e.side===u.side||e.h<=0||p.contacts.has(e.id)||speedAlong(u)<types[5].v*.40)return;
  const dx=e.x-u.x,dy=e.y-u.y,forward=dx*p.fx+dy*p.fy;
  if(forward<-10||e.braced&&(types[e.k].pike||e.k===2||e.k===13)||types[e.k].charge||mounted(e)||e.k===6||e.k===15)return;
  p.contacts.add(e.id);
- const side=dx*(-p.fy)+dy*p.fx,sign=Math.abs(side)>.5?Math.sign(side):(e.id%2?1:-1),kick=Math.min(105,speedAlong(u)*1.1/masses[e.k]);
+ const side=dx*(-p.fy)+dy*p.fx,sign=Math.abs(side)>.5?Math.sign(side):(Math.random()<.5?1:-1),kick=Math.min(105,speedAlong(u)*1.1/masses[e.k]);
  e.kx+=-p.fy*sign*kick+p.fx*kick*.18;e.ky+=p.fx*sign*kick+p.fy*kick*.18;
  // A target takes at most one lance/contact hit during a run.
  if(!p.hits.has(e.id)){p.hits.add(e.id);damage(e,types[5].d*.40*clamp(speedAlong(u)/types[5].v,.4,1),u,false);}
@@ -1064,7 +1073,7 @@ const clearAttack=t.lob||siege||!blocker(u.x,u.y,v.x,v.y,0,true);
 const routing=!holding&&!siege&&!path.direct&&(gap>t.a||!clearAttack);
 const wanted=routing?Math.atan2(path.y-u.y,path.x-u.x):Math.atan2(dy,dx);if(u.swingTime>0)u.angle=u.swingAngle;else u.angle+=clamp(angleDelta(u.angle,wanted),-turnRates[u.k]*dt,turnRates[u.k]*dt);const facing=Math.abs(angleDelta(u.angle,wanted));let step=d>reach||routing?1:0;if(aimed(t)){if(u.aimTarget!==v){u.aim=0;u.aimTarget=v;}if(d<=reach&&!routing){step=!siege&&d<65&&u.cd>.12?-.85:0;}else step=1;if(step!==0)u.aim=0;}if(t.pike){step=!siege&&gap<t.min?-.35:gap>t.a||routing?1:0;if(u.braced&&step>0)step=0;}if(t.charge&&u.swingTime>0)step=.85;else if(u.swingTime>0)step=0;else if(u.k===5&&!holding&&!routing&&!siege&&u.chargeRest<=0&&u.cd<=0&&facing<.35)step=1;const speed=t.v*(u.k===11?1+.35*(1-u.h/u.max):1)*(.65+.35*u.stamina/100)*(u.wall?.8:1);let vx=Math.cos(u.angle)*speed*step,vy=Math.sin(u.angle)*speed*step;if(facing>1.1&&u.swingTime<=0){vx*=.25;vy*=.25;}if(t.support&&!routing&&!siege&&d>reach+12&&u.swingTime<=0){const goal=supportMove(u,v);if(goal){vx=goal.x*speed;vy=goal.y*speed;}}if(smartForm){const adjusted=formationVelocity(u,t,v,vx,vy,speed,routing,step,clearAttack);vx=adjusted.vx;vy=adjusted.vy;}
 // During recovery cavalry turns normally and moves forward; no reverse-on-cooldown.
-if(u.k===17&&!routing&&!siege&&d<reach&&d>45){const side=u.id%2?1:-1;vx=-Math.sin(u.angle)*speed*.65*side;vy=Math.cos(u.angle)*speed*.65*side;}else if(u.k===17&&!routing&&d<=45){vx=-Math.cos(u.angle)*speed*.7;vy=-Math.sin(u.angle)*speed*.7;}
+if(u.k===17&&!routing&&!siege&&d<reach&&d>45){const side=horseArcherOrbit(u);vx=-Math.sin(u.angle)*speed*.65*side;vy=Math.cos(u.angle)*speed*.65*side;}else if(u.k===17&&!routing&&d<=45){vx=-Math.cos(u.angle)*speed*.7;vy=-Math.sin(u.angle)*speed*.7;}
 if(holding){vx=0;vy=0;step=0;u.braced=u.braced||u.k===2||u.k===13;}u.stamina=clamp(u.stamina+dt*(step!==0||u.swingTime>0?-2.7:2.0),0,100);
 if(u.stagger>0){vx=0;vy=0;}let push=pressure.get(u.id);if(push){const source=push.source,gap=bodyGap(source,u),pt=types[source.k];if(source.h<=0||source.target!==u||source.stagger>0||gap<pt.min||gap>pt.a)push=null;}if(push){const approach=Math.max(0,-(vx*push.x+vy*push.y));const hold=Math.min(approach,push.strength);vx+=push.x*hold;vy+=push.y*hold;if(t.charge&&hold>0)u.run=0;}const damping=Math.min(1,dt*(u.braced||aimed(t)&&step===0?16:mapName==='snow'?4.5:8));u.vx+=(vx-u.vx)*damping;u.vy+=(vy-u.vy)*damping;u.x=clamp(u.x+(u.vx+u.kx*(u.braced?.25:1))*dt,t.r,W-t.r);u.y=clamp(u.y+(u.vy+u.ky*(u.braced?.25:1))*dt,t.r,H-t.r);u.kx*=Math.exp(-dt*6);u.ky*=Math.exp(-dt*6);if(obstacles.length||mounted(u))resolveTerrain(u);u.run=push&&t.charge?0:step>0?Math.min(100,u.run+t.v*dt):u.run;if(aimed(t)){const stationary=step===0&&Math.hypot(u.vx+u.kx,u.vy+u.ky)<=3&&facing<.12&&bodyGap(u,v)<=t.a&&clearAttack;u.aim=stationary?Math.min(.22,u.aim+dt):0;}if(u.stagger>0){u.aim=0;}else if(u.swingTime>0)advanceSwing(u,t,dt);else if(!routing&&clearAttack&&bodyGap(u,v)<=t.a&&(!t.pike||bodyGap(u,v)>=t.min)&&(!aimed(t)||u.aim>=.22)&&!(u.k===5&&u.chargeRest>0)&&u.cd<=0&&facing<(t.shot?.12:.35))strike(u,t,v)}
 solveBodies();
