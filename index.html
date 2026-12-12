@@ -5,7 +5,7 @@
 #dotbattle #mini{width:126px;height:auto;border:1px solid #526a6d;border-radius:5px;cursor:pointer;background:#243b32}#dotbattle #mapSize{min-width:82px}#dotbattle #pan.on{background:#385b7c;border-color:#7cbcff}
 #dotbattle [hidden]{display:none!important}#dotbattle #commandPanel{background:#1c2936;border:1px solid #3b5265;border-radius:9px;padding:10px;margin-top:9px}#dotbattle #commandPanel button.on{background:#476b82;border-color:#a9d7ed}#dotbattle #sideLabel{font-size:12px;color:#b4c4d1}#dotbattle #generalReadout{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}#dotbattle .aiReport{display:flex;flex-direction:column;gap:3px;background:#1b2934;border:1px solid #384b59;border-radius:7px;padding:8px;min-width:0}#dotbattle #generalSettings select{max-width:132px}
 </style>
-<div class="row between"><div><div class="head">DOT BATTLE</div><div class="muted">PHYSICS-STYLE ARMY SANDBOX · V0.13</div></div><div class="row"><label class="muted" for="map">MAP</label><select id="map"><option value="grass">Grasslands</option><option value="river">River Crossing</option><option value="castle">Castle Siege</option><option value="forest">Forest Ambush</option><option value="desert">Desert Canyon</option><option value="snow">Snowfield</option><option value="hills">Highlands</option><optgroup label="Grand battlefields"><option value="plainsXL">Great Plains · XL</option><option value="riversXL">Twin Rivers · XL</option><option value="fortXL">Imperial Fortress · XL</option><option value="forestXL">Deepwood · XL</option><option value="mountainXL">Mountain Pass · XXL</option></optgroup></select><button id="preset">Demo armies</button><button id="clear">Clear</button></div></div>
+<div class="row between"><div><div class="head">DOT BATTLE</div><div class="muted">PHYSICS-STYLE ARMY SANDBOX · V0.13.1</div></div><div class="row"><label class="muted" for="map">MAP</label><select id="map"><option value="grass">Grasslands</option><option value="river">River Crossing</option><option value="castle">Castle Siege</option><option value="forest">Forest Ambush</option><option value="desert">Desert Canyon</option><option value="snow">Snowfield</option><option value="hills">Highlands</option><optgroup label="Grand battlefields"><option value="plainsXL">Great Plains · XL</option><option value="riversXL">Twin Rivers · XL</option><option value="fortXL">Imperial Fortress · XL</option><option value="forestXL">Deepwood · XL</option><option value="mountainXL">Mountain Pass · XXL</option></optgroup></select><button id="preset">Demo armies</button><button id="clear">Clear</button></div></div>
 <div class="row" style="margin-top:10px"><button id="sandboxMode" class="on">Sandbox</button><button id="generalMode">General Mode</button><label id="sideLabel" hidden>Command <select id="generalSide"><option value="0">Red army</option><option value="1">Blue army</option></select></label><span class="muted" id="modeHint">Autonomous battles</span><label class="muted"><input type="checkbox" id="smartForm" checked> Smart formations</label></div><div id="generalSettings" class="row between" style="margin-top:9px"><div class="row"><label class="muted"><input id="aiEnabled" type="checkbox" checked> AI generals</label><label class="red">Red <select id="redAI"><option value="balanced">Balanced</option><option value="aggressive">Aggressive</option><option value="defensive">Defensive</option><option value="opportunistic">Opportunistic</option><option value="random">Random</option></select></label></div><label class="blue">Blue <select id="blueAI"><option value="balanced">Balanced</option><option value="aggressive">Aggressive</option><option value="defensive">Defensive</option><option value="opportunistic">Opportunistic</option><option value="random">Random</option></select></label></div>
 <div id="generalReadout" hidden><div class="aiReport"><strong class="red" id="redPlan">Red</strong><span class="muted" id="redIntel"></span></div><div class="aiReport"><strong class="blue" id="bluePlan">Blue</strong><span class="muted" id="blueIntel"></span></div></div><div class="score"><div><span class="red"><b id="rn">0</b> RED</span><div class="muted" id="rc">0 gold</div><div class="meter"><i id="rb" style="background:#ff7779"></i></div></div><div style="text-align:center"><b id="clock">00:00</b><div class="muted" id="phase">DEPLOY</div></div><div style="text-align:right"><span class="blue">BLUE <b id="bn">0</b></span><div class="muted" id="bc">0 gold</div><div class="meter"><i id="bb" style="background:#65baff;margin-left:auto"></i></div></div></div>
 <div class="arena"><canvas id="field" width="900" height="480" aria-label="Battlefield. Tap or drag to deploy units."></canvas><div class="banner" id="result" hidden></div></div>
@@ -180,24 +180,27 @@ function score(){if(generalLive())generalUI();else aiUI();let n=[0,0],c=[0,0];fo
 function refresh(){paintUI();score()}
 function setup(layout){generals=[];nextPlan=0;squads=[];squadId=0;moveId=0;selection.clear();marks=[];tool='select';gesture=null;resetTerrain();units=layout.map(o=>unit(o.x,o.y,o.side,o.k)).filter(u=>!terrainOverlap(u));shots=[];snacks=[];fx=[];dead=[];elapsed=0;acc=0;mode='setup';$('result').hidden=true;refresh();cameraUI()}
 function snapshot(){return units.map(({x,y,side,k})=>({x,y,side,k}))}
-function demo(){if(bigMaps[mapName]){bigDemo();return;}let a=[];for(let s=0;s<2;s++){let x=v=>s?W-v:v;for(let i=0;i<14;i++)a.push({x:x(330+(i%2)*-24),y:110+Math.floor(i/2)*42,side:s,k:s?1:0});for(let i=0;i<6;i++)a.push({x:x(375),y:125+i*45,side:s,k:s?4:2});for(let i=0;i<8;i++)a.push({x:x(210+(i%2)*-28),y:115+Math.floor(i/2)*74,side:s,k:3});for(let i=0;i<4;i++)a.push({x:x(285-i%2*55),y:i<2?45:435,side:s,k:5});a.push({x:x(125),y:240,side:s,k:7});a.push({x:x(280),y:240,side:s,k:6})}setup(a);saved=snapshot()}
+function demo(){if(bigMaps[mapName]){bigDemo();return;}let a=[];for(let s=0;s<2;s++){let x=v=>{const edge=42+(v-125)*.76;return s?W-edge:edge;};for(let i=0;i<14;i++)a.push({x:x(330+(i%2)*-24),y:110+Math.floor(i/2)*42,side:s,k:s?1:0});for(let i=0;i<6;i++)a.push({x:x(375),y:125+i*45,side:s,k:s?4:2});for(let i=0;i<8;i++)a.push({x:x(210+(i%2)*-28),y:115+Math.floor(i/2)*74,side:s,k:3});for(let i=0;i<4;i++)a.push({x:x(285-i%2*55),y:i<2?45:435,side:s,k:5});a.push({x:x(125),y:240,side:s,k:7});a.push({x:x(280),y:240,side:s,k:6})}deployDemo(a);}
 function bigDemo(){
- const layout=[];const large=W>=2250,rows=large?14:11,front=W/2-220;
+ const layout=[];const large=W>=2250,rows=large?14:11,front=Math.min(W*.24,430);
  for(let side=0;side<2;side++){const X=x=>side?W-x:x,put=(x,y,k)=>layout.push({x:X(x),y,side,k});
   for(let i=0;i<rows;i++){const y=H*(.12+.76*i/(rows-1));put(front,y,side?4:2);put(front-38,y,side?1:18);put(front-80,y,11);put(front-160,y,i%3===0?14:3);}
   for(let i=0;i<6;i++){const y=i<3?55+i*66:H-55-(i-3)*66;put(front-100,y,5);put(front-180,y,17);}
   for(let i=0;i<4;i++){put(front-270,H*(.20+.20*i),i%2?16:7);put(front-210,H*(.25+.16*i),[10,8,20,9][i]);}
   put(front-100,H*.44,15);put(front-100,H*.56,6);put(front-320,H*.50,19);put(front-235,H*.50,21);
  }
+ deployDemo(layout);
+}
+function deployDemo(layout){
  setup([]);
- // Preserve each army's unit count even on riverbanks and mountain corridors.
+ // Keep both armies in the outer 30% of the field, even when adjusting around terrain.
+ const edge=W*.30;
  for(const o of layout){
    let chosen=null;
    for(let ring=0;ring<=12&&!chosen;ring++){
      const candidates=ring===0?[[0,0]]:Array.from({length:16},(_,i)=>{const a=i*Math.PI/8;return [Math.cos(a)*ring*24,Math.sin(a)*ring*24];});
      for(const [dx,dy] of candidates){
-       const x=clamp(o.x+dx,30,W-30),y=clamp(o.y+dy,30,H-30);
-       if((x<W/2)!==(o.side===0))continue;
+       const x=clamp(o.x+dx,o.side?W-edge:30,o.side?W-30:edge),y=clamp(o.y+dy,30,H-30);
        const u=unit(x,y,o.side,o.k);
        if(!terrainOverlap(u)&&!units.some(e=>bodyOverlap(e,u))){chosen=u;break;}
      }
