@@ -107,30 +107,47 @@ function resetTerrain(){
   }
 }
 function rectEntry(x,y,X,Y,o,pad=0){
-  let lo=0,hi=1;for(const [a,d,min,max] of [[x,X-x,o.x-o.w/2-pad,o.x+o.w/2+pad],[y,Y-y,o.y-o.h/2-pad,o.y+o.h/2+pad]]){
-    if(Math.abs(d)<1e-9){if(a<min||a>max)return Infinity;continue;}
-    let p=(min-a)/d,q=(max-a)/d;if(p>q)[p,q]=[q,p];lo=Math.max(lo,p);hi=Math.min(hi,q);if(lo>hi)return Infinity;
-  }return lo;
+ let lo=0,hi=1,dx=X-x,dy=Y-y,l=o.x-o.w/2-pad,r=o.x+o.w/2+pad,t=o.y-o.h/2-pad,b=o.y+o.h/2+pad;
+ if(Math.abs(dx)<1e-9){if(x<l||x>r)return Infinity;}else{let p=(l-x)/dx,q=(r-x)/dx;if(p>q){const z=p;p=q;q=z;}lo=Math.max(lo,p);hi=Math.min(hi,q);if(lo>hi)return Infinity;}
+ if(Math.abs(dy)<1e-9){if(y<t||y>b)return Infinity;}else{let p=(t-y)/dy,q=(b-y)/dy;if(p>q){const z=p;p=q;q=z;}lo=Math.max(lo,p);hi=Math.min(hi,q);if(lo>hi)return Infinity;}
+ return lo;
 }
 function blocker(x,y,X,Y,pad=0,projectile=false){
-  let first=Infinity,hit=null;const left=Math.min(x,X)-pad,right=Math.max(x,X)+pad,top=Math.min(y,Y)-pad,bottom=Math.max(y,Y)+pad;for(const o of obstacles){if(o.hp<=0||(projectile&&o.kind==='water')||o.x+o.w/2<left||o.x-o.w/2>right||o.y+o.h/2<top||o.y-o.h/2>bottom)continue;const t=rectEntry(x,y,X,Y,o,pad);if(t<first){first=t;hit=o;}}
-  return hit?{o:hit,t:first}:null;
+ if(!obstacles.length)return null;
+ const left=Math.min(x,X)-pad,right=Math.max(x,X)+pad,top=Math.min(y,Y)-pad,bottom=Math.max(y,Y)+pad;
+ let first=Infinity,hit=null,hitIndex=Infinity;
+ // Reuse the collision terrain index for short rays. Long queries fall back to the exact linear scan.
+ ensureTerrainIndex();
+ const extra=Math.max(0,pad-TERRAIN_PAD),x0=clamp(Math.floor((Math.min(x,X)-extra)/TERRAIN_CELL),0,terrainCols-1),x1=clamp(Math.floor((Math.max(x,X)+extra)/TERRAIN_CELL),0,terrainCols-1),y0=clamp(Math.floor((Math.min(y,Y)-extra)/TERRAIN_CELL),0,terrainRows-1),y1=clamp(Math.floor((Math.max(y,Y)+extra)/TERRAIN_CELL),0,terrainRows-1);
+ if((x1-x0+1)*(y1-y0+1)*2<obstacles.length){
+   const stamp=++terrainRayStamp;
+   for(let yy=y0;yy<=y1;yy++)for(let xx=x0;xx<=x1;xx++)for(const o of terrainBuckets[xx+yy*terrainCols]){
+     const k=terrainOrder.get(o);if(terrainSeen[k]===stamp)continue;terrainSeen[k]=stamp;
+     if(o.hp<=0||(projectile&&o.kind==='water')||o.x+o.w/2<left||o.x-o.w/2>right||o.y+o.h/2<top||o.y-o.h/2>bottom)continue;
+     const t=rectEntry(x,y,X,Y,o,pad);if(t<first||t===first&&t!==Infinity&&k<hitIndex){first=t;hit=o;hitIndex=k;}
+   }
+ }else{
+   for(const o of obstacles){if(o.hp<=0||(projectile&&o.kind==='water')||o.x+o.w/2<left||o.x-o.w/2>right||o.y+o.h/2<top||o.y-o.h/2>bottom)continue;const t=rectEntry(x,y,X,Y,o,pad);if(t<first){first=t;hit=o;}}
+ }
+ return hit?{o:hit,t:first}:null;
 }
 // Static terrain broadphase. Bucket entries retain original obstacle insertion order.
 // Expanded by the largest circular body part; map resets and engineer changes invalidate it.
 const TERRAIN_CELL=80,TERRAIN_PAD=19;
-let terrainBuckets=[],terrainCols=0,terrainRows=0,terrainBucketRevision=-1;
-function terrainCandidates(p){
+let terrainBuckets=[],terrainCols=0,terrainRows=0,terrainBucketRevision=-1,terrainOrder=new Map(),terrainSeen=[],terrainRayStamp=0;
+function ensureTerrainIndex(){
  if(terrainBucketRevision!==terrainRevision){
    terrainCols=Math.ceil(W/TERRAIN_CELL);terrainRows=Math.ceil(H/TERRAIN_CELL);
-   terrainBuckets=Array.from({length:terrainCols*terrainRows},()=>[]);
-   for(const o of obstacles){if(o.hp<=0)continue;
+   terrainBuckets=Array.from({length:terrainCols*terrainRows},()=>[]);terrainOrder=new Map();terrainSeen=new Array(obstacles.length).fill(0);terrainRayStamp=0;
+   for(let k=0;k<obstacles.length;k++){const o=obstacles[k];if(o.hp<=0)continue;terrainOrder.set(o,k);
      const x0=clamp(Math.floor((o.x-o.w/2-TERRAIN_PAD)/TERRAIN_CELL),0,terrainCols-1),x1=clamp(Math.floor((o.x+o.w/2+TERRAIN_PAD)/TERRAIN_CELL),0,terrainCols-1);
      const y0=clamp(Math.floor((o.y-o.h/2-TERRAIN_PAD)/TERRAIN_CELL),0,terrainRows-1),y1=clamp(Math.floor((o.y+o.h/2+TERRAIN_PAD)/TERRAIN_CELL),0,terrainRows-1);
      for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)terrainBuckets[x+y*terrainCols].push(o);
    }
    terrainBucketRevision=terrainRevision;
  }
+}
+function terrainCandidates(p){ensureTerrainIndex();
  return terrainBuckets[clamp(Math.floor(p.x/TERRAIN_CELL),0,terrainCols-1)+clamp(Math.floor(p.y/TERRAIN_CELL),0,terrainRows-1)*terrainCols];
 }
 function terrainOverlap(u){
