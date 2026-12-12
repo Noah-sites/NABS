@@ -608,9 +608,21 @@ function dominantRole(members){
 function initSquads(){
  const prior=new Map(squads.map(g=>[g.id,g]));const byId=new Map();
  for(const u of units){u.formation=null;if(u.squad>0){squadId=Math.max(squadId,u.squad);const existing=byId.get(u.squad);if(existing&&existing[0].side!==u.side)u.squad=0;else{if(!existing)byId.set(u.squad,[]);byId.get(u.squad).push(u);}}}
+ // Group within local deployment neighborhoods rather than tiny radius-limited cohorts.
+ // Keep existing IDs and custom groups; fresh automatic groups aim for 6–12 compatible troops.
  const pending=units.filter(u=>u.h>0&&!u.routed&&!u.squad&&!u.solo).sort((a,b)=>a.side-b.side||a.y-b.y||a.x-b.x||a.id-b.id);
- for(const seed of pending){if(seed.squad)continue;const family=compatibleFamily(seed);let join=null,near=100;for(const [id,group] of byId){if(group.length>=12||group[0].side!==seed.side||group.some(u=>u.customGroup)||compatibleFamily(group[0])!==family)continue;const d=dist(seed,aiCenter(group));if(d<near){near=d;join=id;}}if(join!==null){seed.squad=join;byId.get(join).push(seed);continue;}const members=pending.filter(u=>!u.squad&&u.side===seed.side&&compatibleFamily(u)===family&&dist(seed,u)<165).sort((a,b)=>dist(seed,a)-dist(seed,b)||a.id-b.id).slice(0,12);
-   const id=++squadId;for(const u of members)u.squad=id;byId.set(id,members);}
+ const radius=W>900?320:225,joinRadius=radius*.75;
+ const families=['foot','ranged','cavalry','siege','support'];
+ const compatible=(u,group)=>{const f=compatibleFamily(u),g=compatibleFamily(group[0]);return f===g||f==='support'&&['foot','ranged','siege'].includes(g)&&group.filter(e=>compatibleFamily(e)==='support').length<Math.max(1,Math.floor(group.length/4));};
+ function assign(u,id,group){u.squad=id;group.push(u);}
+ function joinExisting(u,limit){let best=null,near=limit;for(const [id,group] of byId){if(group.length>=12||group[0].side!==u.side||group.some(e=>e.customGroup)||!compatible(u,group))continue;const d=dist(u,aiCenter(group));if(d<near&&group.every(e=>dist(u,e)<radius*1.45)){near=d;best=id;}}if(best===null)return false;assign(u,best,byId.get(best));return true;}
+ for(const family of families){
+   for(const seed of pending){if(seed.squad||compatibleFamily(seed)!==family)continue;
+     if(joinExisting(seed,joinRadius))continue;
+     const members=pending.filter(u=>!u.squad&&u.side===seed.side&&compatibleFamily(u)===family&&dist(seed,u)<=radius).sort((a,b)=>dist(seed,a)-dist(seed,b)||a.id-b.id).slice(0,12);
+     const id=++squadId,group=[];for(const u of members)assign(u,id,group);byId.set(id,group);
+   }
+ }
  squads=[...byId].map(([id,members])=>{const old=prior.get(id);return {...old,id,role:dominantRole(members),side:members[0].side,members,angle:old?.angle??(members[0].side?Math.PI:0),context:old?.context||'line'};});updateBattalionTraits();
 }
 // Tactical attributes are normalized estimates; they never grant combat stat bonuses.
@@ -740,8 +752,9 @@ function battlefield(){
  const active=units.filter(aiAlive),teams=[0,1].map(side=>{
    const list=active.filter(u=>u.side===side),foot=list.filter(u=>['front','infantry'].includes(formationRole(u))),ranged=list.filter(u=>['ranged','siege'].includes(formationRole(u))),cav=list.filter(u=>formationRole(u)==='cavalry');
    const groups=squads.filter(s=>s.side===side).map(s=>{const members=s.members.filter(aiAlive);return {id:s.id,role:s.role,members,center:aiCenter(members),traits:s.traits,squad:s};}).filter(q=>q.members.length);
+   const grouped=new Set(groups.flatMap(q=>q.members.map(u=>u.id))),independent=list.filter(u=>!grouped.has(u.id)).map(u=>({id:-u.id,center:u,members:[u],traits:battalionTraits([u])}));
    const center=aiCenter(list),front=foot.length?aiCenter(foot):center;
-   return {side,list,foot,ranged,cav,groups,center,front,strength:aiStrength(list),health:list.reduce((a,u)=>a+u.h/u.max,0)/Math.max(1,list.length)};
+   return {side,list,foot,ranged,cav,groups,targets:[...groups,...independent],center,front,strength:aiStrength(list),health:list.reduce((a,u)=>a+u.h/u.max,0)/Math.max(1,list.length)};
  });
  return teams;
 }
@@ -844,7 +857,7 @@ function commanderGoal(q,enemy,kind,f,l,old){
 function localCommander(q,own,enemy,g,requests){
  const s=q.squad,c=q.center,t=q.traits||battalionTraits(q.members),old=s.commander;
  const nearest=aiNearest(c,enemy.list),e=nearest.hit;if(!e)return null;
- const options=enemy.groups.length?enemy.groups:enemy.list.map(u=>({id:-u.id,center:u,members:[u],traits:battalionTraits([u])}));
+ const options=enemy.targets;
  const targetValue=x=>dist(c,x.center)+(t.mounted>.45?(x.traits?.antiCavalry||0)*140-(x.traits?.shooters||0)*75:0);
  const preferred=options.reduce((best,x)=>targetValue(x)<targetValue(best)?x:best);
  let target=options.find(x=>x.id===old?.targetId)||preferred;
@@ -855,11 +868,12 @@ function localCommander(q,own,enemy,g,requests){
  const inRange=q.members.some(u=>types[u.k].shot&&enemy.list.some(v=>dist(u,v)<=types[u.k].a+bodyExtent(v)&&bodyGap(u,v)<=types[u.k].a&&(types[u.k].lob||!blocker(u.x,u.y,v.x,v.y,0,true))));
  const threatened=nearest.d<95&&ratio<.65,weak=t.health<.52&&t.morale<52&&ratio<.8;
  const requested=requests.filter(x=>x.id!==q.id&&dist(c,x.center)<240).sort((a,b)=>dist(c,a.center)-dist(c,b.center))[0];
- const protect=own.groups.filter(x=>x.id!==q.id&&(x.traits?.shooters>.55||x.traits?.support>.5)&&dist(c,x.center)<190).sort((a,b)=>dist(c,a.center)-dist(c,b.center))[0];
+ const protect=own.targets.filter(x=>x.id!==q.id&&(x.traits?.shooters>.55||x.traits?.support>.5)&&dist(c,x.center)<190).sort((a,b)=>dist(c,a.center)-dist(c,b.center))[0];
+ const supportAnchor=t.support>.55?own.targets.filter(x=>x.id!==q.id&&(x.traits?.support??1)<.7).map(x=>({x,score:dist(c,x.center)-Math.min(45,x.members.length*5)-(1-(x.traits?.health??1))*35})).sort((a,b)=>a.score-b.score)[0]?.x:null;
  const enemyHealth=target.members.reduce((n,u)=>n+u.h,0),ownHealth=q.members.reduce((n,u)=>n+u.h,0);
  let idle=old?.idle||0;if(old?.sample&&elapsed-old.sample.at>=.45){
    const progress=old.goal?dist(old.sample.center,old.goal)-dist(c,old.goal):dist(c,old.sample.center),damage=(old.targetId===target.id?Math.abs(enemyHealth-old.sample.enemyHealth):2)+Math.abs(ownHealth-old.sample.ownHealth);
-   idle=damage<1&&progress<3?idle+1:Math.max(0,idle-2);
+   const supporting=old.kind==='support'&&old.goal&&dist(c,old.goal)<48;idle=!supporting&&damage<1&&progress<3?idle+1:Math.max(0,idle-2);
  }
  const stalled=idle>=9,doctrine=g?.chosen||'advance',reserve=g?.reserves.has(q.id)&&!g.reserveReleased;
  let kind='advance',reason='Close with local enemy';
@@ -869,7 +883,7 @@ function localCommander(q,own,enemy,g,requests){
  else if(s.rally&&nearest.d>100){kind='regroup';reason='Recover scattered troops';}
  else if(requested&&t.foot>.5&&t.health>.55&&nearest.d>70){kind='intercept';reason='Respond to nearby support request';target=options.reduce((best,x)=>dist(x.center,requested.center)<dist(best.center,requested.center)?x:best);}
  else if(t.shooters>.55){kind=inRange?'hold':'skirmish';reason=inRange?'Effective firing range':'Approach firing range';if(threatened&&nearest.d<65){kind='withdraw';reason='Ranged group exposed';}}
- else if(t.support>.55&&protect){kind='support';reason='Stay with nearby friendly group';}
+ else if(t.support>.55&&supportAnchor){kind='support';reason='Support nearby fighting troops';}
  else if(t.mounted>.5&&target.traits?.antiCavalry<.35&&target.traits?.shooters>.25&&nearest.d>100&&!(old?.kind==='flank'&&old.committed)){kind='flank';reason='Exploit exposed ranged troops';}
  else if(reserve&&nearest.d>110&&!stalled){kind='hold';reason='Reserve position';}
  else if(protect&&t.protection>.48&&aiNearest(protect.center,enemy.list).d<130&&nearest.d>70){kind='screen';reason='Protect nearby ranged group';}
@@ -885,7 +899,7 @@ function localCommander(q,own,enemy,g,requests){
  const same=old?.kind===kind&&old.targetId===target.id;
  let goal=same&&['hold','withdraw','flank','reroute','regroup'].includes(kind)&&old.goal?old.goal:commanderGoal(q,target,kind,f,l,old);
  if(kind==='screen'&&protect)goal=commanderPoint(q.members[0],{x:protect.center.x+f.x*45,y:protect.center.y+f.y*45});
- if(kind==='support'&&protect)goal=commanderPoint(q.members[0],{x:protect.center.x-f.x*45,y:protect.center.y-f.y*45});
+ if(kind==='support'&&supportAnchor){const dx=target.center.x-supportAnchor.center.x,dy=target.center.y-supportAnchor.center.y,d=Math.hypot(dx,dy)||1;goal=commanderPoint(q.members[0],{x:supportAnchor.center.x-dx/d*45,y:supportAnchor.center.y-dy/d*45});}
  if(kind==='intercept'&&requested)goal=commanderPoint(q.members[0],{x:requested.center.x+f.x*50,y:requested.center.y+f.y*50});
  if(same&&old.goal&&dist(old.goal,goal)<30)goal=old.goal;
  if(kind==='reroute'&&(!same||oldAge>9&&stalled)){goal=commanderGoal(q,target,kind,f,l,old);idle=0;}
