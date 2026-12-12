@@ -238,12 +238,12 @@ function command(kind,p=null){if(!generalLive())return;const chosen=selectedUnit
  const group=++moveId,base=kind==='retreat'?{x:generalSide?W*.84:W*.16,y:cy}:p;
  const travel=base?Math.atan2(base.y-cy,base.x-cx):0,forward={x:Math.cos(travel),y:Math.sin(travel)},lateral={x:-forward.y,y:forward.x};
  const slots=base&&smartForm&&chosen.length>1?commandSlots(chosen,base,forward,lateral):null;
- const marchSpeed=smartForm?Math.min(...chosen.map(u=>types[u.k].v)):Infinity;
+ const paces=new Map();if(smartForm)for(const u of chosen){const id=u.squad||-u.id;paces.set(id,Math.min(paces.get(id)??Infinity,types[u.k].v));}
  for(const u of chosen){if(kind==='auto'){u.order=null;u.target=null;continue;}
  if(kind==='hold'){u.order={kind:'hold',x:u.x,y:u.y};u.target=null;continue;}
  if(kind==='attack'&&enemy){u.order={kind:'attack',target:enemy,x:enemy.x,y:enemy.y};u.target=enemy;continue;}
  const slot=slots?.get(u.id),goal=slot||orderPoint(u,base.x+(u.x-cx)*scale,base.y+(u.y-cy)*scale);
- u.order={kind:kind==='attack'?'attackMove':kind,...goal,group,marchSpeed};u.target=null;u.swingTime=0;u.hitSet=null;u.aim=0;u.braced=false;}
+ u.order={kind:kind==='attack'?'attackMove':kind,...goal,group,marchSpeed:paces.get(u.squad||-u.id)??Infinity};u.target=null;u.swingTime=0;u.hitSet=null;u.aim=0;u.braced=false;}
  if(p)marks.push({...p,kind,until:elapsed+2});if(marks.length>16)marks.shift();tool='select';generalUI();hint(kind==='auto'?'Autonomous combat restored.':kind==='hold'?'Holding current positions.':kind==='retreat'?'Falling back to friendly territory.':kind==='attack'?'Attack order issued.':'Move order issued.');}
 function setTool(k){if(!generalLive())return;if(['hold','retreat','auto'].includes(k)){command(k);return;}if(k!=='select'&&!selectedUnits().length)return;tool=k;generalUI();hint(k==='move'?'Tap a destination.':k==='attack'?'Tap an enemy or terrain to attack-move.':'Tap or drag to select; Shift adds to selection.');}
 $('sandboxMode').onclick=()=>chooseMode('sandbox');$('generalMode').onclick=()=>chooseMode('general');$('generalSide').onchange=()=>{generalSide=+$('generalSide').value;selection.clear();generalUI();};
@@ -490,22 +490,48 @@ function formationRole(u){
  if([2,4,13,18].includes(u.k))return 'front';
  return 'infantry';
 }
-function roleRank(u){return {front:0,infantry:1,cavalry:2,ranged:3,support:4,siege:5}[formationRole(u)];}
-// Assign a compact, role-layered formation facing the destination. Wide units get wider slots.
-function commandSlots(chosen,base,f,l){
- const slots=new Map(),roles=['front','infantry','ranged','support','siege','cavalry'];let depth=0;
- for(const role of roles){const members=chosen.filter(u=>formationRole(u)===role).sort((a,b)=>(a.x*l.x+a.y*l.y)-(b.x*l.x+b.y*l.y)||a.id-b.id);if(!members.length)continue;
-   const spacing=Math.max(24,...members.map(u=>mounted(u)?58:types[u.k].r*2+10)),cols=Math.min(members.length,Math.max(2,Math.ceil(Math.sqrt(chosen.length)*1.6))),rows=Math.ceil(members.length/cols);
-   for(let i=0;i<members.length;i++){const u=members[i],row=Math.floor(i/cols),col=i%cols,n=Math.min(cols,members.length-row*cols),side=(col-(n-1)/2)*spacing;
-    const flank=role==='cavalry'?(col<n/2?-1:1)*(Math.max(65,Math.sqrt(chosen.length)*12)):0;
-    slots.set(u.id,{depth:depth+row*spacing,side:side+flank,u});}
-   depth+=rows*spacing;
+// Shared role-aware layout used for autonomous formation steering and commanded destinations.
+// Coordinates are relative to the battalion's own facing; no combat statistics are modified.
+function layoutRank(u){const t=types[u.k];return t.armor&&!t.shot?0:t.pike||t.thrust?1:!t.shot&&!t.support?2:t.shot?3:4;}
+function battalionLayout(members,shape,f,l){
+ const out=new Map(),n=members.length;if(!n)return out;
+ const spacing=Math.max(22,...members.map(u=>mounted(u)?58:types[u.k].r*2+8));
+ const lateral=u=>u.x*l.x+u.y*l.y,forward=u=>u.x*f.x+u.y*f.y;
+ const sort=(a,b)=>layoutRank(a)-layoutRank(b)||(layoutRank(a)===3?types[a.k].a-types[b.k].a:0)||lateral(a)-lateral(b)||a.id-b.id;
+ const sorted=[...members].sort(sort);
+ if(shape==='ring'||shape==='square'){
+   const outer=sorted.filter(u=>layoutRank(u)<3),inner=sorted.filter(u=>layoutRank(u)>=3);
+   if(outer.length>=4){const radius=Math.max(spacing*1.15,spacing*outer.length/(shape==='ring'?2*Math.PI:8),spacing*Math.sqrt(inner.length)*.65+spacing);
+     const c=aiCenter(outer),ac=lateral(c),fc=forward(c);const ordered=[...outer].sort((a,b)=>Math.atan2(lateral(a)-ac,forward(a)-fc)-Math.atan2(lateral(b)-ac,forward(b)-fc));
+     for(let i=0;i<ordered.length;i++){const a=i*Math.PI*2/ordered.length,co=Math.cos(a),si=Math.sin(a),k=shape==='square'?1/Math.max(Math.abs(co),Math.abs(si)):1;out.set(ordered[i].id,{along:co*radius*k,across:si*radius*k});}
+     const cols=Math.ceil(Math.sqrt(inner.length));for(let i=0;i<inner.length;i++){const rows=Math.ceil(inner.length/cols),row=Math.floor(i/cols),col=i%cols,count=Math.min(cols,inner.length-row*cols);out.set(inner[i].id,{along:((rows-1)/2-row)*spacing,across:(col-(count-1)/2)*spacing});}
+     return out;
+   }
+   shape='line';
  }
- const mid=depth/2,used=[];
- for(const [id,q] of slots){let best=null;
-   for(let i=0;i<25;i++){const lateral=i===0?0:(i%2?1:-1)*Math.ceil(i/2)*24;const raw={x:base.x+f.x*(mid-q.depth)+l.x*(q.side+lateral),y:base.y+f.y*(mid-q.depth)+l.y*(q.side+lateral)};const p=orderPoint(q.u,raw.x,raw.y);
-     if(!used.some(v=>dist(v,p)<v.r+bodyExtent(q.u)+4)){best=p;break;}}
-   const p=best||orderPoint(q.u,base.x+f.x*(mid-q.depth)+l.x*q.side,base.y+f.y*(mid-q.depth)+l.y*q.side);used.push({...p,r:bodyExtent(q.u)});slots.set(id,p);}
+ // Layers ensure a minority shield screen stays ahead of melee, and ranged troops retain firing lanes.
+ const layers=shape==='column'?[sorted]:[sorted.filter(u=>layoutRank(u)<=1),sorted.filter(u=>layoutRank(u)===2),sorted.filter(u=>layoutRank(u)===3),sorted.filter(u=>layoutRank(u)===4)].filter(g=>g.length);
+ const baseWidth=shape==='column'?(members.some(mounted)?1:2):Math.min(8,Math.max(2,Math.ceil(Math.sqrt(n)*1.55)));
+ let depth=0;
+ for(const layer of layers){let k=0,row=0;while(k<layer.length){const width=shape==='wedge'?Math.min(baseWidth,Math.max(2,2+row*2)):baseWidth,count=Math.min(width,layer.length-k);
+     const batch=layer.slice(k,k+count).sort((a,b)=>lateral(a)-lateral(b)||a.id-b.id);
+     for(let i=0;i<count;i++){const u=batch[i],across=(i-(count-1)/2)*spacing+(shape==='column'?0:(depth%2)*spacing*.2);out.set(u.id,{along:-depth*spacing,across});}
+     k+=count;row++;depth++;
+ }}
+ const avg=[...out.values()].reduce((v,p)=>v+p.along,0)/n;for(const p of out.values())p.along-=avg;return out;
+}
+function commandSlots(chosen,base,f,l){
+ const slots=new Map(),byGroup=new Map(),center=aiCenter(chosen),used=[];
+ for(const u of chosen){const key=u.squad||-u.id;if(!byGroup.has(key))byGroup.set(key,[]);byGroup.get(key).push(u);}
+ const groups=[...byGroup.values()],extent=Math.max(1,...groups.map(g=>dist(aiCenter(g),center))),scale=Math.min(1,Math.min(W,H)*.32/extent);
+ for(const members of groups){const g=aiCenter(members),traits=battalionTraits(members),shape=traits.aggression>.64&&traits.foot>.5?'wedge':'line',layout=battalionLayout(members,shape,f,l);
+   const origin={x:base.x+(g.x-center.x)*scale,y:base.y+(g.y-center.y)*scale};
+   for(const u of members){const q=layout.get(u.id);let best=null;
+     for(let i=0;i<25;i++){const d=i===0?0:(i%2?1:-1)*Math.ceil(i/2)*24,point=orderPoint(u,origin.x+f.x*q.along+l.x*(q.across+d),origin.y+f.y*q.along+l.y*(q.across+d));
+       if(!used.some(v=>dist(v,point)<v.r+bodyExtent(u)+4)){best=point;break;}}
+     const point=best||orderPoint(u,origin.x+f.x*q.along+l.x*q.across,origin.y+f.y*q.along+l.y*q.across);slots.set(u.id,point);used.push({...point,r:bodyExtent(u)});
+   }
+ }
  return slots;
 }
 // Persistent battalion registry. Auto grouping is spatial and role-compatible, never by whole army type.
@@ -552,7 +578,7 @@ function groupUI(chosen=selectedUnits()){
  $('ungroup').disabled=!edit||!chosen.length;$('groupSelect').checked=groupSelect;
  const ids=new Set(chosen.filter(u=>u.squad).map(u=>u.squad));
  $('groupSummary').textContent=edit?chosen.length+' selected · '+ids.size+' groups · drag to select':generalLive()?ids.size+' groups selected':squads.length+' battalions';
- const g=ids.size===1?squads.find(g=>ids.has(g.id)):null,t=g?.traits;$('groupTraits').hidden=!t;if(t)$('groupTraits').textContent='Group '+g.id+' · '+battalionLabel(t)+' · '+t.ready+'/'+t.initial+' ready · Aggression '+Math.round(t.aggression*100)+' · Protection '+Math.round(t.protection*100)+' · Mobility '+Math.round(t.mobility*100)+' · Morale '+Math.round(t.morale);
+ const g=ids.size===1?squads.find(g=>ids.has(g.id)):null,t=g?.traits;$('groupTraits').hidden=!t;if(t)$('groupTraits').textContent='Group '+g.id+' · '+battalionLabel(t)+' · '+g.context+' · '+t.ready+'/'+t.initial+' ready · Aggression '+Math.round(t.aggression*100)+' · Protection '+Math.round(t.protection*100)+' · Mobility '+Math.round(t.mobility*100)+' · Morale '+Math.round(t.morale);
 }
 $('editGroups').onclick=()=>{if(mode!=='setup')return;groupEdit=!groupEdit;selection.clear();if(groupEdit)groupSelect=false;else groupSelect=true;generalUI();};
 $('groupSelect').onchange=()=>{groupSelect=$('groupSelect').checked;generalUI();};
@@ -561,55 +587,47 @@ $('ungroup').onclick=()=>{if(mode!=='setup'||!groupEdit)return;for(const u of se
 $('autoGroups').onclick=()=>{if(mode!=='setup')return;for(const u of units){u.squad=0;u.solo=false;u.customGroup=false;}squads=[];initSquads();selection.clear();generalUI();};
 function refreshFormations(){
  if(!smartForm)return;
- if(!squads.length)initSquads();
- const alive=units.filter(u=>u.h>0&&!u.routed&&!u.routing);
+ const alive=units.filter(u=>u.h>0&&!u.routed&&!u.routing),bySide=[alive.filter(u=>u.side===0),alive.filter(u=>u.side===1)];
  for(const u of units)u.formation=null;
- const bySide=[alive.filter(u=>u.side===0),alive.filter(u=>u.side===1)];
  for(const squad of squads){
-   const members=squad.members.filter(u=>u.h>0&&!u.routed&&!u.routing&&!u.order);
-   if(members.length<2)continue;
-   const cx=members.reduce((n,u)=>n+u.x,0)/members.length,cy=members.reduce((n,u)=>n+u.y,0)/members.length,center={x:cx,y:cy};
-   const enemies=bySide[1-squad.side];let enemy=null,nearest=Infinity;
-   for(const e of enemies){const d=dist(center,e);if(d<nearest){nearest=d;enemy=e;}}if(!enemy)continue;
-   const threats=enemies.filter(e=>dist(e,enemy)<85),ex=threats.reduce((n,e)=>n+e.x,0)/threats.length,ey=threats.reduce((n,e)=>n+e.y,0)/threats.length;
-   const wanted=Math.atan2(ey-cy,ex-cx);squad.angle+=clamp(angleDelta(squad.angle,wanted),-.38,.38);
-   const f={x:Math.cos(squad.angle),y:Math.sin(squad.angle)},l={x:-f.y,y:f.x};
-   const role=squad.role,traits=squad.traits,foot=(traits?.foot||0)>.45,mountedGroup=(traits?.mounted||0)>.6;
-   const spacing=Math.max(23,...members.map(u=>mounted(u)?58:types[u.k].r*2+9));
-   const wide=Math.min(6,members.length),probe=Math.min(110,nearest),half=(wide-1)*spacing*.5;
-   const left={x:cx+f.x*probe+l.x*half,y:cy+f.y*probe+l.y*half},right={x:cx+f.x*probe-l.x*half,y:cy+f.y*probe-l.y*half};
-   const choke=!!blocker(cx,cy,left.x,left.y,10)||!!blocker(cx,cy,right.x,right.y,10)||left.x<15||left.x>W-15||left.y<15||left.y>H-15||right.x<15||right.x>W-15||right.y<15||right.y>H-15;
-   const local=members.filter(u=>enemies.some(e=>dist(u,e)<Math.max(48,types[u.k].r+types[e.k].r+20))).length;
-   const scattered=members.some(u=>dist(center,u)>190);
-   if(scattered||local>=Math.ceil(members.length*.5)&&foot){squad.context=scattered?'scattered':'engaged';continue;}
-   const cols=choke?Math.min(mountedGroup?1:2,members.length):wide,rows=Math.ceil(members.length/cols);
-   squad.context=choke?'column':mountedGroup?'flank':role==='ranged'||role==='siege'?'screen':role==='support'?'rear':'line';
-   // Stable ordering by lateral projection prevents allies swapping through one another.
-   const sorted=[...members].sort((a,b)=>choke?(b.x*f.x+b.y*f.y)-(a.x*f.x+a.y*f.y)||a.id-b.id:(a.x*l.x+a.y*l.y)-(b.x*l.x+b.y*l.y)||a.id-b.id);
-   const screen=bySide[squad.side].filter(u=>['front','infantry'].includes(formationRole(u))&&dist(center,u)<170);
-   let anchor={x:cx,y:cy};
+   const members=squad.members.filter(u=>u.h>0&&!u.routed&&!u.routing&&(!u.order||u.order.ai&&u.order.kind==='attack'));
+   if(members.length<2){squad.context='independent';continue;}
+   const center=aiCenter(members),cx=center.x,cy=center.y,enemies=bySide[1-squad.side],near=aiNearest(center,enemies),enemy=near.hit,nearest=near.d;if(!enemy)continue;
+   const threats=enemies.filter(e=>dist(e,enemy)<85),target=aiCenter(threats),wanted=Math.atan2(target.y-cy,target.x-cx);
+   squad.angle+=clamp(angleDelta(squad.angle,wanted),-.38,.38);
+   const f={x:Math.cos(squad.angle),y:Math.sin(squad.angle)},l={x:-f.y,y:f.x},traits=battalionTraits(members),foot=traits.foot>.35,mountedGroup=traits.mounted>.6;
+   const spacing=Math.max(22,...members.map(u=>mounted(u)?58:types[u.k].r*2+8)),wide=Math.min(7,Math.ceil(Math.sqrt(members.length)*1.55)),half=(wide-1)*spacing*.5,probe=Math.min(105,nearest);
+   const edges=[-1,1].map(sign=>({x:cx+f.x*probe+l.x*half*sign,y:cy+f.y*probe+l.y*half*sign}));
+   const choke=edges.some(p=>p.x<15||p.x>W-15||p.y<15||p.y>H-15||blocker(cx,cy,p.x,p.y,10));
+   const nearby=enemies.filter(e=>dist(center,e)<Math.max(125,half+55)),cavThreat=nearby.filter(mounted).length,behind=nearby.some(e=>(e.x-cx)*f.x+(e.y-cy)*f.y<-25),sideThreat=nearby.some(e=>Math.abs((e.x-cx)*l.x+(e.y-cy)*l.y)>45);
+   const engaged=members.filter(u=>enemies.some(e=>dist(u,e)<Math.max(45,types[u.k].r+types[e.k].r+20))).length;
+   const scattered=members.some(u=>dist(center,u)>Math.max(200,spacing*Math.sqrt(members.length)*2));
+   if(scattered){squad.context='scattered';continue;}
+   const defenders=members.filter(u=>layoutRank(u)<3).length;
+   const shape=choke?'column':foot&&defenders>=4&&behind&&sideThreat?'ring':foot&&defenders>=4&&cavThreat>=2&&traits.antiCavalry+traits.protection>.55?'square':foot&&traits.aggression>.64&&nearest>55?'wedge':'line';
+   squad.context=shape;squad.engaged=engaged>=Math.ceil(members.length*.5);
+   const layout=battalionLayout(members,shape,f,l),pace=Math.min(...members.map(e=>types[e.k].v));
+   const screen=bySide[squad.side].filter(u=>u.squad!==squad.id&&['front','infantry'].includes(formationRole(u))&&dist(center,u)<170);
+   let anchor={...center};
    if(choke){const path=route(members[0],enemy);if(path&&!path.direct){const dx=path.x-cx,dy=path.y-cy,len=Math.hypot(dx,dy)||1;anchor={x:cx+dx/len*12,y:cy+dy/len*12};}}
-   if(!choke&&screen.length&&(role==='ranged'||role==='siege'||role==='support')){
-     const sx=screen.reduce((n,u)=>n+u.x,0)/screen.length,sy=screen.reduce((n,u)=>n+u.y,0)/screen.length,back=role==='support'?65:role==='siege'?115:78;
-     anchor={x:cx+clamp(sx-f.x*back-cx,-45,45)*.55,y:cy+clamp(sy-f.y*back-cy,-45,45)*.55};
-   }
-   for(let i=0;i<sorted.length;i++){const u=sorted[i],row=Math.floor(i/cols),col=i%cols,n=Math.min(cols,sorted.length-row*cols);
-     const along=((rows-1)/2-row)*spacing,across=(col-(n-1)/2)*spacing;
-     let x=anchor.x+f.x*along+l.x*across,y=anchor.y+f.y*along+l.y*across;
-     if(mountedGroup&&!choke&&nearest>115&&nearest<290&&screen.length){const sign=((cx-ex)*l.x+(cy-ey)*l.y)<0?-1:1;const offset=sign*Math.min(45,Math.max(0,100-Math.abs((cx-ex)*l.x+(cy-ey)*l.y)));x+=l.x*offset;y+=l.y*offset;}
-     if(x<types[u.k].r||x>W-types[u.k].r||y<types[u.k].r||y>H-types[u.k].r||blocker(u.x,u.y,x,y,types[u.k].r))continue;
-     u.formation={x,y,context:squad.context,fx:f.x,fy:f.y,nearest,pace:Math.min(...members.map(e=>types[e.k].v)),aggression:traits?.aggression??.5,protection:traits?.protection??.5};
+   if(!choke&&screen.length&&traits.foot<.25&&!mountedGroup){const p=aiCenter(screen),back=traits.siege>.5?115:traits.support>.5?65:78;anchor={x:cx+clamp(p.x-f.x*back-cx,-45,45)*.55,y:cy+clamp(p.y-f.y*back-cy,-45,45)*.55};}
+   for(const u of members){
+     const q=layout.get(u.id);if(!q)continue;
+     let x=anchor.x+f.x*q.along+l.x*q.across,y=anchor.y+f.y*q.along+l.y*q.across;
+     if(mountedGroup&&!choke&&nearest>115&&nearest<290&&screen.length){const sign=((cx-target.x)*l.x+(cy-target.y)*l.y)<0?-1:1;const offset=sign*Math.min(45,Math.max(0,100-Math.abs((cx-target.x)*l.x+(cy-target.y)*l.y)));x+=l.x*offset;y+=l.y*offset;}
+     const r=bodyExtent(u);if(x<r||x>W-r||y<r||y>H-r||blocker(u.x,u.y,x,y,types[u.k].r))continue;
+     u.formation={x,y,context:shape,fx:f.x,fy:f.y,nearest,pace,aggression:traits.aggression,protection:traits.protection,engaged:squad.engaged};
    }
  }
 }
 function formationVelocity(u,t,v,vx,vy,speed,routing,step,clearAttack){
- const g=u.formation;if(!smartForm||!g||u.order||u.swingTime>0||u.stagger>0||u.routing||routing&&g.context!=='column')return {vx,vy};
+ const g=u.formation;if(!smartForm||!g||u.order&&!u.order.ai||u.order?.ai&&u.order.kind!=='attack'||u.swingTime>0||u.stagger>0||u.routing||routing&&g.context!=='column')return {vx,vy};
  const gap=bodyGap(u,v),role=formationRole(u),foot=role==='front'||role==='infantry';
  if(foot&&gap<=t.a+12+(g.aggression||.5)*24||mounted(u)&&gap<90||t.shot&&gap<=t.a&&clearAttack||g.context==='column'&&gap<55)return {vx,vy};
  // Soft correction, not teleportation: combat and physics retain priority.
  const dx=g.x-u.x,dy=g.y-u.y,d=Math.hypot(dx,dy),cap=speed*(g.context==='column'?.22:clamp(.55+g.protection*.20-g.aggression*.25,.25,.65));
  if(d>3){const k=Math.min(cap,d*1.15)/d;vx+=dx*k;vy+=dy*k;}
- if(step>0&&g.context!=='flank'){const forward=vx*g.fx+vy*g.fy,max=g.pace*(.65+.35*u.stamina/100);if(forward>max){vx-=(forward-max)*g.fx;vy-=(forward-max)*g.fy;}}
+ if(step>0&&!mounted(u)){const forward=vx*g.fx+vy*g.fy,max=g.pace*(.65+.35*u.stamina/100);if(forward>max){vx-=(forward-max)*g.fx;vy-=(forward-max)*g.fy;}}
  if(g.context==='column'&&blocker(u.x,u.y,u.x+vx*.35,u.y+vy*.35,t.r)){return {vx:Math.cos(u.angle)*speed*step,vy:Math.sin(u.angle)*speed*step};}
  const total=Math.hypot(vx,vy);if(total>speed){vx*=speed/total;vy*=speed/total;}return {vx,vy};
 }
@@ -811,7 +829,7 @@ function applyGeneralOrder(q){
 }
 function updateGenerals(){
  if(!aiEnabled)return;if(!generals.length)initGenerals();if(elapsed<nextPlan)return;nextPlan=elapsed+2.4;
- if(!squads.length)initSquads();const teams=battlefield(),orders=[];
+ const teams=battlefield(),orders=[];
  for(const side of aiSides())orders.push(...planGeneral(generals[side],teams[side],teams[1-side]));
  for(const q of orders)applyGeneralOrder(q);
  aiUI();
@@ -960,7 +978,7 @@ function drawCommands(){if(!generalLive()&&!(mode==='setup'&&groupEdit))return;c
  if(gesture&&!gesture.pan&&gesture.command==='select'){const a=gesture.start,b=gesture.end;ctx.fillStyle='#f4e0a21d';ctx.strokeStyle='#f4e0a2';ctx.fillRect(a.x,a.y,b.x-a.x,b.y-a.y);ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);}}
 function draw(){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,VW,VH);ctx.setTransform(cam.z,0,0,cam.z,-cam.x*cam.z,-cam.y*cam.z);ctx.fillStyle=mapName==='snow'?'#b9cbd0':mapName==='desert'?'#a68b60':'#243b32';ctx.fillRect(0,0,W,H);ctx.fillStyle='#ff6f7309';ctx.fillRect(0,0,W/2,H);ctx.fillStyle='#60b5ff09';ctx.fillRect(W/2,0,W/2,H);ctx.strokeStyle='#ffffff0b';ctx.lineWidth=1;for(let x=0;x<W;x+=30){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}for(let y=0;y<H;y+=30){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}if(mode==='setup'){ctx.strokeStyle='#a5c1ae88';ctx.setLineDash([6,7]);ctx.beginPath();ctx.moveTo(W/2,0);ctx.lineTo(W/2,H);ctx.stroke();ctx.setLineDash([]);ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.fillStyle='#ff929588';ctx.fillText('RED DEPLOYMENT',W/4,24);ctx.fillStyle='#92cbff88';ctx.fillText('BLUE DEPLOYMENT',W*3/4,24)}drawHills();drawTerrain();for(let o of dead){if(!visible(o))continue;ctx.globalAlpha=.17;if(mounted(o))drawHorse(o,true);if(o.horseOnly){ctx.globalAlpha=1;continue;}ctx.fillStyle=colors[o.side];ctx.beginPath();ctx.arc(o.x,o.y,o.r,0,7);ctx.fill();ctx.globalAlpha=1}for(let u of units){if(!visible(u))continue;let t=types[u.k];ctx.fillStyle='#0005';ctx.beginPath();ctx.ellipse(u.x+2,u.y+3,t.r+2,t.r,0,0,7);ctx.fill();if(mounted(u))drawHorse(u);ctx.fillStyle=u.hit?'#fff':colors[u.side];ctx.strokeStyle='#142731';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(u.x,u.y,mounted(u)?t.r*.78:t.r,0,7);ctx.fill();ctx.stroke();if(u.braced){ctx.strokeStyle='#d9c795a0';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(u.x,u.y,t.r+3,u.angle-2.45,u.angle+2.45);ctx.stroke()}if(mode!=='setup'&&(u.haste>1||u.power>1)){ctx.strokeStyle=u.power>1?'#e8c56d':'#99c9f0';ctx.lineWidth=1;ctx.beginPath();ctx.arc(u.x,u.y,t.r+4,0,Math.PI*2);ctx.stroke()}weapon(u,t);if(u.routing){ctx.fillStyle='#ffd67e';ctx.font='bold 10px system-ui';ctx.textAlign='center';ctx.fillText('!',u.x,u.y-t.r-8);}if(u.wall){ctx.strokeStyle='#d6d9d5';ctx.lineWidth=2;ctx.beginPath();ctx.arc(u.x,u.y,t.r+3,u.angle-.8,u.angle+.8);ctx.stroke();}if(mode!=='setup'&&u.h<u.max){ctx.fillStyle='#182525';ctx.fillRect(u.x-t.r,u.y-t.r-5,t.r*2,2);ctx.fillStyle='#b6e6a0';ctx.fillRect(u.x-t.r,u.y-t.r-5,t.r*2*Math.max(0,u.h/u.max),2)}}for(const p of snacks){if(!visible(p))continue;ctx.fillStyle='#edbd75';ctx.beginPath();ctx.arc(p.x,p.y,4,0,Math.PI*2);ctx.fill();ctx.fillStyle='#94613b';ctx.fillRect(p.x-1,p.y-1,2,2);}for(let p of shots){if(!visible(p))continue;if(p.t.lob){const f=clamp(1-p.life/p.total,0,1),h=Math.sin(f*Math.PI)*44;ctx.fillStyle='#0005';ctx.beginPath();ctx.ellipse(p.x,p.y,5,3,0,0,7);ctx.fill();ctx.fillStyle=p.t===types[16]?'#bfc5c5':'#e9b35b';ctx.beginPath();ctx.arc(p.x,p.y-h,p.t===types[16]?6:4,0,7);ctx.fill();continue;}ctx.strokeStyle=p.t.splash?'#ffd28c':'#e8e2b6';ctx.lineWidth=p.t.splash?4:2;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-p.vx*.025,p.y-p.vy*.025);ctx.stroke()}for(let f of fx){if(!visible(f,100))continue;ctx.globalAlpha=f.life/f.max;ctx.strokeStyle=ctx.fillStyle=f.color;ctx.lineWidth=2;ctx.beginPath();ctx.arc(f.x,f.y,f.r*(f.ring?1.1-f.life/f.max*.7:1),0,7);f.ring?ctx.stroke():ctx.fill();ctx.globalAlpha=1}drawCommands();ctx.setTransform(1,0,0,1,0,0);drawMini();}
 function loop(now){let d=Math.min(.05,(now-last)/1000||0);last=now;if(mode==='fight'&&!$('roadmapDialog').open){acc+=d*(+$('speed').value);while(acc>=1/60&&mode==='fight'){tick(1/60);acc-=1/60}if(frame%4===0)score()}draw();requestAnimationFrame(loop)}
-for(const [name,ids] of categories){const label=document.createElement('div');label.className='category';label.textContent=name;$('palette').appendChild(label);const group=document.createElement('div');group.className='palette';$('palette').appendChild(group);for(const i of ids){const t=types[i],b=document.createElement('button');b.className='unit';b.dataset.k=i;b.innerHTML='<span class="symbol">'+t.s+'</span><span><strong>'+t.n+'</strong><small>'+t.c+' gold</small></span>';b.onclick=()=>{pick=i;erase=false;paintUI()};group.appendChild(b);}}$('deploy').onclick=()=>{erase=false;paintUI()};$('erase').onclick=()=>{erase=!erase;paintUI()};$('map').onchange=()=>{mapName=$('map').value;panMode=false;setDimensions();demo();};$('preset').onclick=demo;$('clear').onclick=()=>{setup([]);saved=[]};$('reset').onclick=()=>{if(mode==='setup'){saved=snapshot();setup(saved)}else setup(saved)};$('start').onclick=()=>{if(mode!=='setup')return;saved=snapshot();initial=[0,0];cost=[0,0];for(let u of units){initial[u.side]++;cost[u.side]+=types[u.k].c}mode='fight';groupEdit=false;selection.clear();initSquads();initGenerals();refresh();cameraUI()};$('pause').onclick=()=>{if(mode==='fight')mode='paused';else if(mode==='paused')mode='fight';refresh()};setDimensions();demo();requestAnimationFrame(loop);
+for(const [name,ids] of categories){const label=document.createElement('div');label.className='category';label.textContent=name;$('palette').appendChild(label);const group=document.createElement('div');group.className='palette';$('palette').appendChild(group);for(const i of ids){const t=types[i],b=document.createElement('button');b.className='unit';b.dataset.k=i;b.innerHTML='<span class="symbol">'+t.s+'</span><span><strong>'+t.n+'</strong><small>'+t.c+' gold</small></span>';b.onclick=()=>{pick=i;erase=false;paintUI()};group.appendChild(b);}}$('deploy').onclick=()=>{erase=false;paintUI()};$('erase').onclick=()=>{erase=!erase;paintUI()};$('map').onchange=()=>{mapName=$('map').value;panMode=false;setDimensions();demo();};$('preset').onclick=demo;$('clear').onclick=()=>{setup([]);saved=[]};$('reset').onclick=()=>{if(mode==='setup'){saved=snapshot();setup(saved)}else setup(saved)};$('start').onclick=()=>{if(mode!=='setup')return;saved=snapshot();initial=[0,0];cost=[0,0];for(let u of units){initial[u.side]++;cost[u.side]+=types[u.k].c}mode='fight';if(groupEdit)groupSelect=true;groupEdit=false;selection.clear();initSquads();initGenerals();refresh();cameraUI()};$('pause').onclick=()=>{if(mode==='fight')mode='paused';else if(mode==='paused')mode='fight';refresh()};setDimensions();demo();requestAnimationFrame(loop);
 const roadDialog=$('roadmapDialog'),roadList=$('roadmapList'),roadTitles={"0.11":"General Mode","0.12":"Intelligent formations","0.13":"AI generals","0.13.1":"Edge deployment","0.13.2":"Contextual strategy and memory","0.13.3":"Battalion intelligence overhaul","0.14":"Objectives and reinforcements","0.15":"Construction and map editor","0.16":"Army management","0.17":"Factions","0.18":"Campaign world map","0.19":"Kingdom management","1.0":"Kingdom conquest"},roadFallback=[["0.10","Advanced combat and 22 units","Complete"],["0.10.1","Grand Battlefields","Complete"],["0.11","General mode: live selection and move, attack, hold and retreat orders; preserve autonomous sandbox mode","Complete"],["0.12","Adaptive formations, automatic local squads, coordinated movement","Complete"],["0.13","Intelligent enemy generals: flanking, defensive positioning and tactical reactions","Complete"],["0.13.1","Edge-based demo army deployment on all maps","Complete"],["0.13.2","Context-driven general decisions, commitment and tactical memory","Complete"],["0.13.3","Group-centric tactical AI overhaul: persistent battalions, wings, delegated tactics and coordinated operations","Next"],["0.14","Battlefield objectives and reinforcements","Planned"],["0.15","Castle construction and custom map editor","Planned"],["0.16","Army customization and saved armies","Planned"],["0.17","Factions and unique troops","Planned"],["0.18","Campaign world map, territories and army movement","Planned"],["0.19","Economy, recruitment and diplomacy","Planned"],["1.0","Integrated kingdom conquest with tactical battles","Planned"]];
 function renderRoadmap(rows){
  roadList.replaceChildren();
