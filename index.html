@@ -628,7 +628,11 @@ function battalionLayout(members,shape,f,l){
      for(let i=0;i<count;i++){const u=batch[i],across=(i-(count-1)/2)*spacing;out.set(u.id,{along:-depth*(members.some(mounted)?Math.max(55,spacing):spacing),across});}
      k+=count;row++;depth++;
  }}
- const avg=[...out.values()].reduce((v,p)=>v+p.along,0)/n;for(const p of out.values())p.along-=avg;return out;
+ const avg=[...out.values()].reduce((v,p)=>v+p.along,0)/n;for(const p of out.values())p.along-=avg;
+ // Within each tactical class assign nearest slots, avoiding opposite-side row crossing.
+ const c=aiCenter(members),bins=new Map();for(const u of members){const key=layoutRank(u)+':'+(layoutRank(u)===3?types[u.k].a:0);if(!bins.has(key))bins.set(key,[]);bins.get(key).push(u);}
+ for(const group of bins.values()){const slots=group.map(u=>out.get(u.id)),remaining=[...group];if(group.length>24){for(const u of group){const x=(u.x-c.x)*f.x+(u.y-c.y)*f.y,y=(u.x-c.x)*l.x+(u.y-c.y)*l.y;let best=0,d=Infinity;for(let j=0;j<slots.length;j++){const p=slots[j],q=(x-p.along)**2+(y-p.across)**2;if(q<d-1e-6){best=j;d=q;}}out.set(u.id,slots.splice(best,1)[0]);}continue;}while(remaining.length){let bi=0,bj=0,best=Infinity;for(let i=0;i<remaining.length;i++){const u=remaining[i],x=(u.x-c.x)*f.x+(u.y-c.y)*f.y,y=(u.x-c.x)*l.x+(u.y-c.y)*l.y;for(let j=0;j<slots.length;j++){const p=slots[j],d=(x-p.along)**2+(y-p.across)**2;if(d<best-1e-6){best=d;bi=i;bj=j;}}}out.set(remaining[bi].id,slots[bj]);remaining.splice(bi,1);slots.splice(bj,1);}}
+ return out;
 }
 function commandSlots(chosen,base,f,l){
  const slots=new Map(),byGroup=new Map(),center=aiCenter(chosen),used=[];
