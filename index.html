@@ -654,7 +654,9 @@ function initSquads(){
  for(const u of units){u.formation=null;if(u.squad>0){squadId=Math.max(squadId,u.squad);const existing=byId.get(u.squad);if(existing&&existing[0].side!==u.side)u.squad=0;else{if(!existing)byId.set(u.squad,[]);byId.get(u.squad).push(u);}}}
  // Group within local deployment neighborhoods rather than tiny radius-limited cohorts.
  // Keep existing IDs and custom groups; fresh automatic groups aim for 6–12 compatible troops.
- const pending=units.filter(u=>u.h>0&&!u.routed&&!u.squad&&!u.solo).sort((a,b)=>a.side-b.side||a.y-b.y||a.x-b.x||a.id-b.id);
+ const deploymentX=u=>u.side?W-u.x:u.x;
+ const spatialOrder=(a,b)=>a.y-b.y||deploymentX(a)-deploymentX(b)||a.k-b.k||a.id-b.id;
+ const pending=units.filter(u=>u.h>0&&!u.routed&&!u.squad&&!u.solo).sort((a,b)=>a.side-b.side||spatialOrder(a,b));
  const radius=W>900?320:225,joinRadius=radius*.75;
  const families=['foot','ranged','cavalry','siege','support'];
  const compatible=(u,group)=>{const f=compatibleFamily(u),g=compatibleFamily(group[0]);return f===g||f==='support'&&['foot','ranged','siege'].includes(g)&&group.filter(e=>compatibleFamily(e)==='support').length<Math.max(1,Math.floor(group.length/4));};
@@ -663,7 +665,7 @@ function initSquads(){
  for(const family of families){
    for(const seed of pending){if(seed.squad||compatibleFamily(seed)!==family)continue;
      if(joinExisting(seed,joinRadius))continue;
-     const members=pending.filter(u=>!u.squad&&u.side===seed.side&&compatibleFamily(u)===family&&dist(seed,u)<=radius).sort((a,b)=>dist(seed,a)-dist(seed,b)||a.id-b.id).slice(0,12);
+     const members=pending.filter(u=>!u.squad&&u.side===seed.side&&compatibleFamily(u)===family&&dist(seed,u)<=radius).sort((a,b)=>{const d=dist(seed,a)-dist(seed,b);return Math.abs(d)>1e-7?d:spatialOrder(a,b);}).slice(0,12);
      const id=++squadId,group=[];for(const u of members)assign(u,id,group);byId.set(id,group);
    }
  }
