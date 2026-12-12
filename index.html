@@ -5,7 +5,7 @@
 #dotbattle #mini{width:126px;height:auto;border:1px solid #526a6d;border-radius:5px;cursor:pointer;background:#243b32}#dotbattle #mapSize{min-width:82px}#dotbattle #pan.on{background:#385b7c;border-color:#7cbcff}
 #dotbattle [hidden]{display:none!important}#dotbattle #commandPanel{background:#1c2936;border:1px solid #3b5265;border-radius:9px;padding:10px;margin-top:9px}#dotbattle #commandPanel button.on{background:#476b82;border-color:#a9d7ed}#dotbattle #sideLabel{font-size:12px;color:#b4c4d1}#dotbattle #generalReadout{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}#dotbattle .aiReport{display:flex;flex-direction:column;gap:3px;background:#1b2934;border:1px solid #384b59;border-radius:7px;padding:8px;min-width:0}#dotbattle #generalSettings select{max-width:132px}
 </style>
-<div class="row between"><div><div class="head">DOT BATTLE</div><div class="muted">PHYSICS-STYLE ARMY SANDBOX · V0.13.1</div></div><div class="row"><label class="muted" for="map">MAP</label><select id="map"><option value="grass">Grasslands</option><option value="river">River Crossing</option><option value="castle">Castle Siege</option><option value="forest">Forest Ambush</option><option value="desert">Desert Canyon</option><option value="snow">Snowfield</option><option value="hills">Highlands</option><optgroup label="Grand battlefields"><option value="plainsXL">Great Plains · XL</option><option value="riversXL">Twin Rivers · XL</option><option value="fortXL">Imperial Fortress · XL</option><option value="forestXL">Deepwood · XL</option><option value="mountainXL">Mountain Pass · XXL</option></optgroup></select><button id="preset">Demo armies</button><button id="clear">Clear</button></div></div>
+<div class="row between"><div><div class="head">DOT BATTLE</div><div class="muted">PHYSICS-STYLE ARMY SANDBOX · V0.13.2</div></div><div class="row"><label class="muted" for="map">MAP</label><select id="map"><option value="grass">Grasslands</option><option value="river">River Crossing</option><option value="castle">Castle Siege</option><option value="forest">Forest Ambush</option><option value="desert">Desert Canyon</option><option value="snow">Snowfield</option><option value="hills">Highlands</option><optgroup label="Grand battlefields"><option value="plainsXL">Great Plains · XL</option><option value="riversXL">Twin Rivers · XL</option><option value="fortXL">Imperial Fortress · XL</option><option value="forestXL">Deepwood · XL</option><option value="mountainXL">Mountain Pass · XXL</option></optgroup></select><button id="preset">Demo armies</button><button id="clear">Clear</button></div></div>
 <div class="row" style="margin-top:10px"><button id="sandboxMode" class="on">Sandbox</button><button id="generalMode">General Mode</button><label id="sideLabel" hidden>Command <select id="generalSide"><option value="0">Red army</option><option value="1">Blue army</option></select></label><span class="muted" id="modeHint">Autonomous battles</span><label class="muted"><input type="checkbox" id="smartForm" checked> Smart formations</label></div><div id="generalSettings" class="row between" style="margin-top:9px"><div class="row"><label class="muted"><input id="aiEnabled" type="checkbox" checked> AI generals</label><label class="red">Red <select id="redAI"><option value="balanced">Balanced</option><option value="aggressive">Aggressive</option><option value="defensive">Defensive</option><option value="opportunistic">Opportunistic</option><option value="random">Random</option></select></label></div><label class="blue">Blue <select id="blueAI"><option value="balanced">Balanced</option><option value="aggressive">Aggressive</option><option value="defensive">Defensive</option><option value="opportunistic">Opportunistic</option><option value="random">Random</option></select></label></div>
 <div id="generalReadout" hidden><div class="aiReport"><strong class="red" id="redPlan">Red</strong><span class="muted" id="redIntel"></span></div><div class="aiReport"><strong class="blue" id="bluePlan">Blue</strong><span class="muted" id="blueIntel"></span></div></div><div class="score"><div><span class="red"><b id="rn">0</b> RED</span><div class="muted" id="rc">0 gold</div><div class="meter"><i id="rb" style="background:#ff7779"></i></div></div><div style="text-align:center"><b id="clock">00:00</b><div class="muted" id="phase">DEPLOY</div></div><div style="text-align:right"><span class="blue">BLUE <b id="bn">0</b></span><div class="muted" id="bc">0 gold</div><div class="meter"><i id="bb" style="background:#65baff;margin-left:auto"></i></div></div></div>
 <div class="arena"><canvas id="field" width="900" height="480" aria-label="Battlefield. Tap or drag to deploy units."></canvas><div class="banner" id="result" hidden></div></div>
@@ -589,14 +589,14 @@ $('aiEnabled').onchange=()=>{aiEnabled=$('aiEnabled').checked;aiUI();};
 $('redAI').onchange=()=>{aiProfiles[0]=$('redAI').value;};$('blueAI').onchange=()=>{aiProfiles[1]=$('blueAI').value;};
 function initGenerals(){
  generals=[0,1].map(side=>{const choice=aiProfiles[side],profile=choice==='random'?Object.keys(AI_PROFILES)[Math.floor(Math.random()*4)]:choice;
- return {side,profile,plan:'Assessing',note:'Scouting enemy formations',initialStrength:0,reserves:new Set(),reserveReleased:false,lastContact:0,initialCenter:null,plans:0};});
+ return {side,profile,plan:'Assessing',note:'Scouting enemy formations',initialStrength:0,reserves:new Set(),reserveReleased:false,lastContact:0,initialCenter:null,plans:0,chosen:null,planSince:0,planMemory:{},lastSample:null,stagnant:0,wingMemory:new Map(),regroupGoal:null};});
  nextPlan=0;
 }
 function aiStrength(list){return list.reduce((sum,u)=>sum+Math.sqrt(types[u.k].c/100)*(.4+.6*clamp(u.h/u.max,0,1))*(.5+.5*u.morale/100),0);}
 function battlefield(){
  const active=units.filter(aiAlive),teams=[0,1].map(side=>{
    const list=active.filter(u=>u.side===side),foot=list.filter(u=>['front','infantry'].includes(formationRole(u))),ranged=list.filter(u=>['ranged','siege'].includes(formationRole(u))),cav=list.filter(u=>formationRole(u)==='cavalry');
-   const groups=squads.filter(s=>s.side===side).map(s=>{const members=s.members.filter(aiAlive);return {id:s.id,role:s.role,members,center:aiCenter(members)};}).filter(s=>s.members.length);
+   const groups=squads.filter(s=>s.side===side).flatMap(s=>{const members=s.members.filter(aiAlive),roles=[...new Set(members.map(formationRole))];return roles.map(role=>{const subset=members.filter(u=>formationRole(u)===role);return {id:role===s.role?s.id:s.id+'-'+role,role,members:subset,center:aiCenter(subset)};});});
    const center=aiCenter(list),front=foot.length?aiCenter(foot):center;
    return {side,list,foot,ranged,cav,groups,center,front,strength:aiStrength(list),health:list.reduce((a,u)=>a+u.h/u.max,0)/Math.max(1,list.length)};
  });
@@ -612,6 +612,75 @@ function aiLocalTarget(u,enemies,role,focus=null){
  if(role==='ranged'||role==='siege'){if(formationRole(e)==='cavalry')d*=.75;if(!types[u.k].lob&&blocker(u.x,u.y,e.x,e.y,0,true))d+=75;}
  if(d<score){score=d;best=e;}}return best;
 }
+// Context scoring: each doctrine is evaluated against current conditions, not a rotating script.
+const doctrineBias={
+ balanced:{push:0,advance:.16,defend:0,flank:0,breach:0,screen:0,regroup:0},
+ aggressive:{push:.72,advance:.2,defend:-.85,flank:.1,breach:.35,screen:-.2,regroup:-.25},
+ defensive:{push:-.45,advance:0,defend:.8,flank:-.2,breach:-.2,screen:.65,regroup:.3},
+ opportunistic:{push:-.12,advance:0,defend:-.1,flank:.85,breach:.05,screen:.1,regroup:.1}
+};
+const doctrineNames={push:'Offensive push',advance:'Measured advance',defend:'Defensive line',flank:'Flanking attack',breach:'Siege breakthrough',screen:'Counter-flank',regroup:'Regroup'};
+function strategicContext(g,own,enemy,f,l,threats,closest,contact,ratio,loss){
+ const frac=(list,all)=>list.length/Math.max(1,all.length);
+ const fire=team=>team.ranged.reduce((n,u)=>n+types[u.k].d/Math.max(.3,types[u.k].t)*Math.sqrt(types[u.k].a/100)*(u.h/u.max),0);
+ const fireAdv=clamp((fire(own)-fire(enemy))/Math.max(15,fire(own)+fire(enemy)),-1,1);
+ const enemyPikes=frac(enemy.list.filter(u=>types[u.k].pike||u.k===18),enemy.list);
+ const enemyRear=enemy.list.filter(u=>['ranged','support','siege'].includes(formationRole(u)));
+ const enemyVulnerable=frac(enemyRear,enemy.list),cavalry=frac(own.cav,own.list);
+ const obstaclesAhead=blocker(own.front.x,own.front.y,enemy.front.x,enemy.front.y,0,true);
+ const siege=!!(obstaclesAhead&&Number.isFinite(obstaclesAhead.o.hp)&&own.ranged.some(u=>[7,16,21].includes(u.k)));
+ const narrow=!!blocker(own.front.x,own.front.y,enemy.front.x,enemy.front.y,24);
+ const high=heightAt(own.front)-heightAt(enemy.front);
+ const morale=own.list.reduce((n,u)=>n+u.morale,0)/own.list.length;
+ const pressure=clamp(threats.length/Math.max(2,own.ranged.length*.4),0,1.6);
+ const previous=g.lastSample;
+ if(previous){
+   const damage=Math.max(0,previous.enemy-enemy.strength),lost=Math.max(0,previous.own-own.strength);
+   const movement=dist(previous.center,own.front);
+   const progress=previous.gap-closest;
+   g.stagnant=damage+lost<.3&&movement<13&&Math.abs(progress)<15?g.stagnant+1:0;
+   if(g.chosen){const h=g.planMemory[g.chosen]||0;const trend=(damage-lost)/Math.max(1,g.initialStrength);g.planMemory[g.chosen]=clamp(h*.8+trend*4,-.65,.65);}
+ }
+ g.lastSample={own:own.strength,enemy:enemy.strength,center:{...own.front},gap:closest};
+ const urgent=pressure>.25,weak=ratio<.72&&loss>.27&&(own.health<.68||morale<48);
+ const score={
+   push:.60+clamp(Math.log(Math.max(.1,ratio)),-1.3,1.3)*1.2+Math.max(0,-fireAdv)*.75-(narrow?.55:0),
+   advance:.92+(narrow?.25:0)+Math.max(0,-fireAdv)*.3,
+   defend:.35+fireAdv*1.8+high*.55+Math.max(0,1-ratio)*.5+(narrow?.3:0)-(contact?.65:0),
+   flank:.30+cavalry*2.3+enemyVulnerable*1.6-enemyPikes*2.5-(narrow?.85:0),
+   breach:siege?2.1+frac(own.ranged,own.list): -9,
+   screen:urgent?2.3+pressure: -9,
+   regroup:weak?2.2+loss+(1-ratio): -9
+ };
+ if(!own.cav.length||!enemyRear.length)score.flank=-9;
+ if(!own.foot.length)score.defend-=.65;
+ if(!contact&&closest>150&&fireAdv<.1)score.defend-=.6;
+ if(g.stagnant>=3){score.defend-=2.4;score.regroup-=1.2;score.advance+=.8;score.breach+=siege?.6:0;}
+ const bias=doctrineBias[g.profile]||doctrineBias.balanced;
+ for(const k of Object.keys(score))score[k]+=bias[k]+(g.planMemory[k]||0);
+ // Commit to a workable maneuver. Only a serious threat can override it immediately.
+ const best=Object.keys(score).reduce((a,b)=>score[b]>score[a]?b:a);
+ const current=g.chosen,age=elapsed-g.planSince,minAge=current==='flank'?13:current==='regroup'?8:9;
+ const emergency=(best==='screen'&&urgent)||(best==='regroup'&&weak);
+ if(!current||(best!==current&&(score[current]<-4||emergency||age>=minAge&&score[best]>score[current]+.32||g.stagnant>=4&&score[best]>score[current]+.12))){
+   g.chosen=best;g.planSince=elapsed;g.regroupGoal=best==='regroup'?{x:own.front.x-f.x*105,y:own.front.y-f.y*105}:null;
+   if(best!=='flank')g.wingMemory.clear();
+ }
+ const reason=g.chosen==='screen'?'Enemy threatens the rear':g.chosen==='regroup'?'Low strength and morale':g.chosen==='breach'?'Destructible barrier blocks advance':g.chosen==='flank'?'Mounted troops vs exposed rear':g.chosen==='defend'?(fireAdv>.12?'Ranged advantage':high>0?'High ground advantage':'Defensive posture'):g.chosen==='push'?'Pressure on enemy line':narrow?'Constrained terrain':'Close distance in formation';
+ return {key:g.chosen,reason,fireAdv,narrow,score,enemyRear,obstacle:obstaclesAhead?.o};
+}
+function chooseWing(g,q,enemy,f,l,ctx){
+ const current=g.wingMemory.get(q.id);
+ if(current)return current;
+ const rear=ctx.enemyRear.length?aiCenter(ctx.enemyRear):enemy.center,span=Math.min(220,Math.max(115,enemy.list.length*3));
+ const candidates=[-1,1].map(sign=>{
+   const point={x:clamp(rear.x+l.x*span*sign-f.x*30,35,W-35),y:clamp(rear.y+l.y*span*sign-f.y*30,35,H-35)};
+   const representative=q.members[0],path=route(representative,point);
+   const pikes=enemy.list.filter(e=>types[e.k].pike&&dist(e,point)<140).length;
+   return {sign,point,value:dist(q.center,point)+pikes*60+(path?path.direct?0:90:10000)};
+ }).sort((a,b)=>a.value-b.value);
+ const wing=candidates[0];g.wingMemory.set(q.id,wing);return wing;
+}
 function planGeneral(g,own,enemy){
  if(!own.list.length||!enemy.list.length)return [];
  const p=AI_PROFILES[g.profile]||AI_PROFILES.balanced,side=g.side;
@@ -624,28 +693,23 @@ function planGeneral(g,own,enemy){
  const rear=own.list.filter(u=>['ranged','support','siege'].includes(formationRole(u)));
  const threats=enemy.list.filter(e=>rear.some(u=>dist(e,u)<95)&&((e.x-own.front.x)*f.x+(e.y-own.front.y)*f.y<15||formationRole(e)==='cavalry'));
  const underPressure=threats.length>0;
- const canWait=elapsed<p.wait&&closest>105&&!contact&&own.foot.length>0&&(own.ranged.length>=enemy.ranged.length||g.profile==='defensive');
- const rangedAdv=own.ranged.length>enemy.ranged.length*1.25&&own.ranged.length>2;
- const defend=!underPressure&&canWait&&(g.profile==='defensive'||g.profile!=='aggressive'&&(ratio<p.attack||rangedAdv));
- const offensive=!defend&&!underPressure&&(g.profile==='aggressive'||ratio>p.attack);
- const recover=loss>.32&&ratio<.72&&own.health<.65&&closest<160&&elapsed-g.lastContact<5&&elapsed>(g.regroupUntil||0);
- if(recover)g.regroupUntil=elapsed+8;
- const regrouping=recover||elapsed<(g.regroupUntil||0)-4;
- const exploit=own.cav.length>0&&enemy.ranged.length>0&&p.flank>=.55;
- if(!g.reserveReleased&&(contact&&loss>.12||underPressure||elapsed>p.wait+15||ratio<.7||own.foot.length<=4))g.reserveReleased=true;
- g.plan=underPressure?'Counter-flank':regrouping?'Regroup':defend?'Defensive line':exploit?'Flanking attack':offensive?'Offensive push':'Measured advance';
- g.note='Strength '+Math.round(ratio*100)+'% of enemy · '+(g.reserveReleased?'reserves committed':g.reserves.size?g.reserves.size+' reserve squads':'no reserve squad');
+ const context=strategicContext(g,own,enemy,f,l,threats,closest,contact,ratio,loss);
+ const defend=context.key==='defend',offensive=context.key==='push'||context.key==='breach',regrouping=context.key==='regroup',exploit=context.key==='flank';
+ const counter=context.key==='screen'&&underPressure;
+ if(!g.reserveReleased&&(contact&&loss>.12||counter||ratio<.7||own.foot.length<=4||g.stagnant>=4||elapsed>p.wait+18&&contact))g.reserveReleased=true;
+ g.plan=doctrineNames[context.key];
+ g.note=context.reason+' · '+Math.round(ratio*100)+'% strength · '+(g.reserveReleased?'reserves committed':g.reserves.size?g.reserves.size+' reserve squads':'no reserve squad');
  g.plans++;
  const instructions=[];
  const push=(u,kind,point=null,target=null)=>instructions.push({u,kind,point,target});
  const protectedPoint=rear.length?aiCenter(rear):own.center;
  // Use enemy local concentrations, rather than selecting a single target for the entire army.
  const weakGroups=enemy.groups.filter(q=>q.members.length&&['ranged','support','siege','infantry'].includes(q.role));
- const defender=underPressure?own.groups.filter(q=>q.role==='front'||q.role==='infantry').sort((a,b)=>dist(a.center,protectedPoint)-dist(b.center,protectedPoint))[0]:null;
+ const defender=counter?own.groups.filter(q=>q.role==='front'||q.role==='infantry').sort((a,b)=>dist(a.center,protectedPoint)-dist(b.center,protectedPoint))[0]:null;
  for(const q of own.groups){
    const near=aiNearest(q.center,enemy.list),role=q.role;
    const reserve=g.reserves.has(q.id)&&!g.reserveReleased;
-   const threat=underPressure&&defender?.id===q.id?aiNearest(q.center,threats).hit:null;
+   const threat=counter&&defender?.id===q.id?aiNearest(q.center,threats).hit:null;
    const screen=own.foot.length?aiNearest(q.center,own.foot).hit:null;
    for(const u of q.members){
      if(u.swingTime>0||u.stagger>0)continue;
@@ -653,8 +717,9 @@ function planGeneral(g,own,enemy){
      const offset=clamp((u.x-q.center.x)*l.x+(u.y-q.center.y)*l.y,-95,95);
      if(threat){push(u,'attack',null,aiLocalTarget(u,threats,role,threat));continue;}
      if(reserve&&local.d>85){const anchor=g.starts.get(u.id)||g.initialCenter;push(u,'holdAt',{x:anchor.x-f.x*45,y:anchor.y-f.y*45});continue;}
-     if(regrouping&&local.d>45&&['front','infantry','support'].includes(role)){push(u,'move',{x:u.x-f.x*80,y:u.y-f.y*80});continue;}
+     if(regrouping&&local.d>45&&['front','infantry','support','ranged'].includes(role)){const anchor=g.regroupGoal||own.front;push(u,'holdAt',{x:anchor.x+l.x*offset+(role==='ranged'||role==='support'?-f.x*55:0),y:anchor.y+l.y*offset+(role==='ranged'||role==='support'?-f.y*55:0)});continue;}
      if(role==='support'&&screen&&local.d>45){const behind={x:screen.x-f.x*52+l.x*offset*.35,y:screen.y-f.y*52+l.y*offset*.35};if(dist(u,behind)>35){push(u,'move',behind);continue;}push(u,'auto');continue;}
+     if(context.key==='breach'&&[7,16,21].includes(u.k)&&context.obstacle){push(u,'auto');continue;}
      if((role==='ranged'||role==='siege')&&target){const t=types[u.k],inRange=bodyGap(u,target)<=t.a*.95,clear=t.lob||!blocker(u.x,u.y,target.x,target.y,0,true);
        if(local.d<45&&screen){push(u,'move',{x:screen.x-f.x*65,y:screen.y-f.y*65});continue;}
        if(inRange&&clear){push(u,'hold');continue;}
@@ -663,11 +728,10 @@ function planGeneral(g,own,enemy){
        push(u,'auto');continue;
      }
      if(role==='cavalry'&&exploit&&!defend&&local.d>85){
-       const wing=((q.center.x-enemy.center.x)*l.x+(q.center.y-enemy.center.y)*l.y)<0?-1:1;
-       const flank=enemy.ranged.length?aiCenter(enemy.ranged):enemy.center,sideGap=wing*Math.min(190,Math.max(100,enemy.list.length*3));
-       const staging={x:flank.x+l.x*sideGap-f.x*25+l.x*offset*.4,y:flank.y+l.y*sideGap-f.y*25+l.y*offset*.4};
-       const lateralDistance=Math.abs((u.x-enemy.center.x)*l.x+(u.y-enemy.center.y)*l.y);
-       if(lateralDistance<Math.abs(sideGap)*.75&&dist(u,staging)>40){push(u,'move',staging);continue;}
+       const wing=chooseWing(g,q,enemy,f,l,context);
+       const staging={x:wing.point.x+l.x*offset*.35,y:wing.point.y+l.y*offset*.35};
+       if(!wing.committed&&dist(q.center,wing.point)>55){push(u,'move',staging);continue;}
+       wing.committed=true;
        push(u,'attack',null,target);continue;
      }
      if(defend&&local.d>Math.max(65,types[u.k].a+12)){const anchor=g.starts.get(u.id)||g.initialCenter;push(u,'holdAt',anchor);continue;}
@@ -692,11 +756,12 @@ function applyGeneralOrder(q){
  if(kind==='attack'&&target){if(old?.kind==='attack'&&old.target===target)return;u.order={kind:'attack',target,x:target.x,y:target.y,ai:true};u.target=target;return;}
  if(kind==='hold'){if(old?.kind==='hold')return;u.order={kind:'hold',x:u.x,y:u.y,ai:true};return;}
  if(!point)return;
- if(old?.ai&&dist(old,point)<30&&(old.kind==='move'||old.kind==='hold'||old.kind==='attackMove'))return;
+ const desiredKind=kind==='advance'?'attackMove':'move';
+ if(old?.ai&&dist(old,point)<30&&(old.kind===desiredKind||kind==='holdAt'&&old.kind==='hold'))return;
  const goal=strategicPoint(u,point);if(!goal){if(old?.ai)u.order=null;return;}
- if(old?.ai&&dist(old,goal)<42&&(old.kind==='move'||old.kind==='hold'||old.kind==='attackMove'))return;
+ if(old?.ai&&dist(old,goal)<42&&(old.kind===desiredKind||kind==='holdAt'&&old.kind==='hold'))return;
  if(dist(u,goal)<20){u.order={kind:'hold',x:u.x,y:u.y,ai:true};return;}
- u.order={kind:kind==='advance'?'attackMove':'move',...goal,ai:true,marchSpeed:types[u.k].v};u.target=null;u.aim=0;
+ u.order={kind:desiredKind,...goal,ai:true,marchSpeed:types[u.k].v};u.target=null;u.aim=0;
 }
 function updateGenerals(){
  if(!aiEnabled)return;if(!generals.length)initGenerals();if(elapsed<nextPlan)return;nextPlan=elapsed+2.4;
