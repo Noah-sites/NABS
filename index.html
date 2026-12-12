@@ -699,7 +699,7 @@ function groupUI(chosen=selectedUnits()){
  $('ungroup').disabled=!edit||!chosen.length;$('groupSelect').checked=groupSelect;
  const ids=new Set(chosen.filter(u=>u.squad).map(u=>u.squad));
  $('groupSummary').textContent=edit?chosen.length+' selected · '+ids.size+' groups · drag to select':generalLive()?ids.size+' groups selected':squads.length+' battalions';
- const g=ids.size===1?squads.find(g=>ids.has(g.id)):null,t=g?.traits;$('groupTraits').hidden=!t;if(t)$('groupTraits').textContent='Group '+g.id+' · '+battalionLabel(t)+' · '+g.context+(g.commander?' · '+g.commander.kind+' ('+g.commander.reason+')':'')+' · '+t.ready+'/'+t.initial+' ready · Aggression '+Math.round(t.aggression*100)+' · Protection '+Math.round(t.protection*100)+' · Mobility '+Math.round(t.mobility*100)+' · Morale '+Math.round(t.morale);
+ const g=ids.size===1?squads.find(g=>ids.has(g.id)):null,t=g?.traits;$('groupTraits').hidden=!t;if(t)$('groupTraits').textContent='Group '+g.id+' · '+battalionLabel(t)+' · '+g.context+(g.commander?' · '+(g.commander.wing?g.commander.wing+' / '+g.commander.mission+' / ':'')+g.commander.kind+' ('+g.commander.reason+')':'')+' · '+t.ready+'/'+t.initial+' ready · Aggression '+Math.round(t.aggression*100)+' · Protection '+Math.round(t.protection*100)+' · Mobility '+Math.round(t.mobility*100)+' · Morale '+Math.round(t.morale);
 }
 $('editGroups').onclick=()=>{if(mode!=='setup')return;groupEdit=!groupEdit;selection.clear();if(groupEdit)groupSelect=false;else groupSelect=true;generalUI();};
 $('groupSelect').onchange=()=>{groupSelect=$('groupSelect').checked;generalUI();};
@@ -781,14 +781,14 @@ function aiUI(){
  $('generalReadout').hidden=!live||!aiEnabled;
  for(let side=0;side<2;side++){const prefix=side?'blue':'red',g=generals[side],player=gameMode==='general'&&generalSide===side;
  $(''+prefix+'Plan').textContent=(side?'Blue':'Red')+' · '+(player?'Player general':g?g.profile+' / '+g.plan:'No AI');
- $(''+prefix+'Intel').textContent=player?'Your orders take priority.':g?g.note+' · '+commanderSummary(side):'Awaiting battle';}
+ $(''+prefix+'Intel').textContent=player?'Your orders take priority.':g?g.note+' · '+g.wings.filter(w=>w.groups.length).map(w=>w.name+' '+w.groups.length).join(' / ')+' · '+commanderSummary(side):'Awaiting battle';}
 }
 $('aiEnabled').onchange=()=>{aiEnabled=$('aiEnabled').checked;aiUI();};
 $('redAI').onchange=()=>{aiProfiles[0]=$('redAI').value;};$('blueAI').onchange=()=>{aiProfiles[1]=$('blueAI').value;};
 function commanderSummary(side){const counts={};for(const q of squads)if(q.side===side&&q.commander&&q.members.some(aiAlive))counts[q.commander.kind]=(counts[q.commander.kind]||0)+1;return Object.entries(counts).map(([k,n])=>n+' '+k).join(', ')||'Assessing battalions';}
 function initGenerals(){
  generals=[0,1].map(side=>{const choice=aiProfiles[side],profile=choice==='random'?Object.keys(AI_PROFILES)[Math.floor(Math.random()*4)]:choice;
- return {side,profile,plan:'Assessing',note:'Scouting enemy formations',initialStrength:0,reserves:new Set(),reserveReleased:false,lastContact:0,initialCenter:null,plans:0,chosen:null,planSince:0,planMemory:{},lastSample:null,stagnant:0,regroupGoal:null};});
+ return {side,profile,plan:'Assessing',note:'Scouting enemy formations',initialStrength:0,reserves:new Set(),reserveReleased:false,lastContact:0,initialCenter:null,plans:0,chosen:null,planSince:0,planMemory:{},lastSample:null,stagnant:0,regroupGoal:null,assignments:new Map(),wings:[],reserveCommitted:new Set(),axis:null};});
  nextPlan=0;
 }
 function aiStrength(list){return list.reduce((sum,u)=>sum+Math.sqrt(types[u.k].c/100)*(.4+.6*clamp(u.h/u.max,0,1))*(.5+.5*u.morale/100),0);}
@@ -858,7 +858,75 @@ function strategicContext(g,own,enemy,f,l,threats,closest,contact,ratio,loss){
  const reason=g.chosen==='screen'?'Enemy threatens the rear':g.chosen==='regroup'?'Low strength and morale':g.chosen==='breach'?'Destructible barrier blocks advance':g.chosen==='flank'?'Mounted troops vs exposed rear':g.chosen==='defend'?(fireAdv>.12?'Ranged advantage':high>0?'High ground advantage':'Defensive posture'):g.chosen==='push'?'Pressure on enemy line':narrow?'Constrained terrain':'Close distance in formation';
  return {key:g.chosen,reason,fireAdv,narrow,score,enemyRear,obstacle:obstaclesAhead?.o};
 }
-// General provides doctrine only; battalions independently choose and persist local objectives.
+// Army command allocates group-level objectives, not unit orders. The local commander
+// can override assignments for immediate contact, withdrawal, recovery or blocked routes.
+function assignArmyObjectives(g,own,enemy,ctx,threats,ratio,contact){
+ const groups=own.groups,targets=enemy.targets;if(!groups.length||!targets.length){g.assignments=new Map();g.wings=[];return;}
+ if(!g.axis){const dx=enemy.center.x-own.center.x,dy=enemy.center.y-own.center.y,d=Math.hypot(dx,dy)||1;g.axis={x:dx/d,y:dy/d};if(!dx&&!dy)g.axis={x:g.side?-1:1,y:0};}
+ const f=g.axis,l={x:-f.y,y:f.x},offset=p=>p.x*l.x+p.y*l.y,origin=offset(own.front);
+ const spread=Math.max(60,...groups.map(q=>Math.abs(offset(q.center)-origin))),band=Math.max(45,spread*.38);
+ const wingFor=q=>{const delta=offset(q.center)-origin,old=g.assignments.get(q.id)?.wing;
+   if(old==='left'&&delta<-band*.65)return old;if(old==='right'&&delta>band*.65)return old;if(old==='center'&&Math.abs(delta)<band*1.25)return old;
+   return delta<-band?'left':delta>band?'right':'center';};
+ const wing=new Map(groups.map(q=>[q.id,wingFor(q)]));
+ const strength=new Map(targets.map(x=>[x.id,Math.max(.8,aiStrength(x.members))])),allocated=new Map(),next=new Map(),protectedBy=new Set();
+ const rear=groups.filter(q=>q.traits.shooters>.4||q.traits.support>.45||q.traits.siege>.35);
+ const front=groups.filter(q=>q.traits.foot>.45&&q.traits.support<.55);
+ const mobile=groups.filter(q=>q.traits.mounted>.5);
+ const threatened=rear.map(q=>({q,e:aiNearest(q.center,enemy.list)})).filter(x=>x.e.hit&&x.e.d<125).sort((a,b)=>a.e.d-b.e.d);
+ const p=AI_PROFILES[g.profile]||AI_PROFILES.balanced;
+ // Assign only as many relief groups as the threatened sectors need.
+ const relief=new Map();
+ for(const x of threatened){const options=front.filter(q=>q.id!==x.q.id&&!relief.has(q.id)&&q.traits.health>.42&&dist(q.center,x.q.center)<260).sort((a,b)=>dist(a.center,x.q.center)-dist(b.center,x.q.center)+90*(b.traits.antiCavalry-a.traits.antiCavalry));
+   if(options.length){const q=options[0];relief.set(q.id,x);g.reserveCommitted.add(q.id);}}
+ function allocate(q,mission,target,anchor=null){
+   const w=wing.get(q.id),old=g.assignments.get(q.id);
+   const same=old?.mission===mission&&old.targetId===target?.id&&old.anchorId===anchor?.id;
+   const a={wing:w,mission,targetId:target?.id??null,anchorId:anchor?.id??null,since:same?old.since:elapsed};
+   next.set(q.id,a);
+   if(target&&['assault','advance','flank','breach','intercept','defend'].includes(mission))allocated.set(target.id,(allocated.get(target.id)||0)+aiStrength(q.members));
+ }
+ function pick(q,mission,near=null){
+   const t=q.traits,old=g.assignments.get(q.id),w=wing.get(q.id),qPower=aiStrength(q.members);
+   let best=null,bestScore=Infinity;
+   for(const x of targets){
+     const d=dist(q.center,x.center),delta=Math.abs(offset(x.center)-offset(q.center)),load=(allocated.get(x.id)||0)/strength.get(x.id);
+     const vulnerability=(x.traits?.shooters||0)+(x.traits?.support||0)*.5,anti=x.traits?.antiCavalry||0;
+     const desired=g.profile==='aggressive'?1.45:g.profile==='defensive'?1.0:1.2;
+     let score=d+delta*.16+Math.max(0,load-desired*.55)*Math.max(95,Math.min(210,d*.3));
+     if(mission==='flank')score+=anti*220-vulnerability*150;
+     if(mission==='assault')score-=Math.min(75,Math.max(0,qPower/strength.get(x.id)-.8)*35);
+     if(near)score=dist(near,x.center)*1.4+d*.25;
+     if(old?.targetId===x.id&&old.mission===mission)score-=55;
+     if(d<75)score-=110;
+     if(score<bestScore){best=x;bestScore=score;}
+   }return best;
+ }
+ const ranked=[...groups].sort((a,b)=>Number(relief.has(b.id))-Number(relief.has(a.id))||Number(b.traits.foot>.45)-Number(a.traits.foot>.45)||b.traits.strength-a.traits.strength||a.id-b.id);
+ for(const q of ranked){
+   const t=q.traits,local=aiNearest(q.center,enemy.list).d,old=g.assignments.get(q.id);
+   let mission='advance',anchor=null,target=null;
+   if(relief.has(q.id)){mission='intercept';anchor=relief.get(q.id).q;target=pick(q,mission,anchor.center);}
+   else if(t.health<.45&&t.morale<48&&ratio<.85&&local>65){mission='rally';}
+   else if(g.reserves.has(q.id)&&!g.reserveReleased&&!g.reserveCommitted.has(q.id)&&local>115){mission='reserve';}
+   else if(t.support>.55){mission='support';anchor=groups.filter(x=>x.id!==q.id&&x.traits.support<.55).sort((a,b)=>dist(q.center,a.center)-dist(q.center,b.center)-Math.min(50,a.members.length*5)+Math.min(50,b.members.length*5))[0];}
+   else if(t.siege>.35&&ctx.key==='breach'){mission='breach';}
+   else if(t.shooters>.52){mission='fire';anchor=front.filter(x=>x.id!==q.id).sort((a,b)=>dist(q.center,a.center)-dist(q.center,b.center))[0];}
+   else if(t.mounted>.5&&local>100&&(ctx.key==='flank'||g.profile==='opportunistic'||g.profile!=='defensive'&&targets.some(x=>x.traits.shooters>.4&&x.traits.antiCavalry<.35))){mission='flank';}
+   else if(t.foot>.45&&t.protection>.40&&rear.length&&(g.profile==='defensive'||ctx.key==='screen'||threatened.length)){
+     anchor=rear.filter(x=>x.id!==q.id&&!protectedBy.has(x.id)&&dist(q.center,x.center)<240).sort((a,b)=>dist(q.center,a.center)-dist(q.center,b.center))[0];if(anchor){mission='screen';protectedBy.add(anchor.id);}
+   }
+   if(mission==='advance'&&(ctx.key==='push'||g.profile==='aggressive'||t.aggression>.60))mission='assault';
+   if(mission==='advance'&&(ctx.key==='defend'||g.profile==='defensive')&&t.protection>.40&&local>75&&g.stagnant<3)mission='defend';
+   if(mission==='advance'&&ctx.key==='regroup'&&t.health<.65&&local>75)mission='rally';
+   if(mission==='advance'&&ctx.key==='breach'&&t.foot>.45)mission='breach';
+   if(!target)target=pick(q,mission);
+   allocate(q,mission,target,anchor);
+ }
+ g.assignments=next;
+ g.wings=['left','center','right'].map(name=>({name,groups:groups.filter(q=>wing.get(q.id)===name).map(q=>q.id),strength:groups.filter(q=>wing.get(q.id)===name).reduce((n,q)=>n+aiStrength(q.members),0)}));
+}
+
 function planGeneral(g,own,enemy){
  if(!own.list.length||!enemy.list.length)return;
  const p=AI_PROFILES[g.profile]||AI_PROFILES.balanced;
@@ -866,6 +934,7 @@ function planGeneral(g,own,enemy){
    const candidates=own.groups.filter(q=>q.traits?.foot>.5).sort((a,b)=>dist(b.center,enemy.front)-dist(a.center,enemy.front)||a.id-b.id);
    let n=0,limit=Math.floor(own.foot.length*p.reserve);
    for(const q of candidates)if(candidates.length>1&&n+q.members.length<=limit){g.reserves.add(q.id);n+=q.members.length;}
+   if(!g.reserves.size&&candidates.length>=4&&limit>=candidates.at(-1).members.length*.6){const q=candidates.find(x=>x.members.length<=limit*1.5);if(q)g.reserves.add(q.id);}
  }
  const ratio=own.strength/Math.max(.01,enemy.strength),loss=1-own.strength/g.initialStrength,closest=aiNearest(own.front,enemy.list).d,contact=own.foot.some(u=>aiNearest(u,enemy.list).d<65);
  if(contact)g.lastContact=elapsed;
@@ -875,6 +944,7 @@ function planGeneral(g,own,enemy){
  const ctx=strategicContext(g,own,enemy,f,l,threats,closest,contact,ratio,loss);
  if(!g.reserveReleased&&(contact&&loss>.12||threats.length||ratio<.7||own.foot.length<=4||g.stagnant>=3||elapsed>p.wait+18&&contact))g.reserveReleased=true;
  g.plan=doctrineNames[ctx.key];g.note=ctx.reason+' · '+Math.round(ratio*100)+'% strength';g.plans++;
+ assignArmyObjectives(g,own,enemy,ctx,threats,ratio,contact);
 }
 function updateGenerals(){
  if(!aiEnabled)return;if(!generals.length)initGenerals();if(elapsed<nextPlan)return;nextPlan=elapsed+2.4;
@@ -901,39 +971,44 @@ function commanderGoal(q,enemy,kind,f,l,old){
 function localCommander(q,own,enemy,g,requests){
  const s=q.squad,c=q.center,t=q.traits||battalionTraits(q.members),old=s.commander;
  const nearest=aiNearest(c,enemy.list),e=nearest.hit;if(!e)return null;
- const options=enemy.targets;
+ const options=enemy.targets,assignment=g?.assignments.get(q.id),mission=assignment?.mission;
  const targetValue=x=>dist(c,x.center)+(t.mounted>.45?(x.traits?.antiCavalry||0)*140-(x.traits?.shooters||0)*75:0);
  const preferred=options.reduce((best,x)=>targetValue(x)<targetValue(best)?x:best);
  let target=options.find(x=>x.id===old?.targetId)||preferred;
  if(targetValue(preferred)+65<targetValue(target))target=preferred;
+ const assigned=options.find(x=>x.id===assignment?.targetId);if(assigned&&nearest.d>70&&(mission==='flank'||mission==='intercept'||targetValue(assigned)<targetValue(preferred)+Math.max(140,dist(c,preferred.center)*.45)))target=assigned;
  const dx=target.center.x-c.x,dy=target.center.y-c.y,len=Math.hypot(dx,dy)||1,f={x:dx/len,y:dy/len},l={x:-f.y,y:f.x};
  const local=enemy.list.filter(u=>dist(c,u)<150),friends=own.list.filter(u=>dist(c,u)<150),ratio=aiStrength(friends)/Math.max(.1,aiStrength(local));
  const contact=q.members.some(u=>aiNearest(u,local).d<48);
  const inRange=q.members.some(u=>types[u.k].shot&&enemy.list.some(v=>dist(u,v)<=types[u.k].a+bodyExtent(v)&&bodyGap(u,v)<=types[u.k].a&&(types[u.k].lob||!blocker(u.x,u.y,v.x,v.y,0,true))));
  const threatened=nearest.d<95&&ratio<.65,weak=t.health<.52&&t.morale<52&&ratio<.8;
  const requested=requests.filter(x=>x.id!==q.id&&dist(c,x.center)<240).sort((a,b)=>dist(c,a.center)-dist(c,b.center))[0];
- const protect=own.targets.filter(x=>x.id!==q.id&&(x.traits?.shooters>.55||x.traits?.support>.5)&&dist(c,x.center)<190).sort((a,b)=>dist(c,a.center)-dist(c,b.center))[0];
- const supportAnchor=t.support>.55?own.targets.filter(x=>x.id!==q.id&&(x.traits?.support??1)<.7).map(x=>({x,score:dist(c,x.center)-Math.min(45,x.members.length*5)-(1-(x.traits?.health??1))*35})).sort((a,b)=>a.score-b.score)[0]?.x:null;
+ const assignedAnchor=own.targets.find(x=>x.id===assignment?.anchorId);
+ const protect=(mission==='screen'&&assignedAnchor)||own.targets.filter(x=>x.id!==q.id&&(x.traits?.shooters>.55||x.traits?.support>.5)&&dist(c,x.center)<190).sort((a,b)=>dist(c,a.center)-dist(c,b.center))[0];
+ const supportAnchor=t.support>.55?assignedAnchor||own.targets.filter(x=>x.id!==q.id&&(x.traits?.support??1)<.7).map(x=>({x,score:dist(c,x.center)-Math.min(45,x.members.length*5)-(1-(x.traits?.health??1))*35})).sort((a,b)=>a.score-b.score)[0]?.x:null;
  const enemyHealth=target.members.reduce((n,u)=>n+u.h,0),ownHealth=q.members.reduce((n,u)=>n+u.h,0);
  let idle=old?.idle||0;if(old?.sample&&elapsed-old.sample.at>=.45){
    const progress=old.goal?dist(old.sample.center,old.goal)-dist(c,old.goal):dist(c,old.sample.center),damage=(old.targetId===target.id?Math.abs(enemyHealth-old.sample.enemyHealth):2)+Math.abs(ownHealth-old.sample.ownHealth);
    const supporting=old.kind==='support'&&old.goal&&dist(c,old.goal)<48;idle=!supporting&&damage<1&&progress<3?idle+1:Math.max(0,idle-2);
  }
- const stalled=idle>=9,doctrine=g?.chosen||'advance',reserve=g?.reserves.has(q.id)&&!g.reserveReleased;
+ const stalled=idle>=9,doctrine=g?.chosen||'advance',reserve=mission==='reserve'||!assignment&&g?.reserves.has(q.id)&&!g.reserveReleased;
  let kind='advance',reason='Close with local enemy';
  if(weak&&nearest.d>35&&!stalled){kind='withdraw';reason='Low morale and local strength';}
  else if(contact){kind='engage';reason='Enemy in immediate contact';}
  else if(stalled){kind='reroute';reason='No progress; try a different approach';}
  else if(s.rally&&nearest.d>100){kind='regroup';reason='Recover scattered troops';}
+ else if(mission==='intercept'&&assignedAnchor&&nearest.d>70){kind='intercept';reason='Army relief assignment';}
+ else if(mission==='rally'&&nearest.d>75){kind='withdraw';reason='Recover behind the line';}
+ else if(mission==='screen'&&assignedAnchor&&nearest.d>70){kind='screen';reason='Army rear guard assignment';}
  else if(requested&&t.foot>.5&&t.health>.55&&nearest.d>70){kind='intercept';reason='Respond to nearby support request';target=options.reduce((best,x)=>dist(x.center,requested.center)<dist(best.center,requested.center)?x:best);}
  else if(t.shooters>.55){kind=inRange?'hold':'skirmish';reason=inRange?'Effective firing range':'Approach firing range';if(threatened&&nearest.d<65){kind='withdraw';reason='Ranged group exposed';}}
  else if(t.support>.55&&supportAnchor){kind='support';reason='Support nearby fighting troops';}
- else if(t.mounted>.5&&target.traits?.antiCavalry<.35&&target.traits?.shooters>.25&&nearest.d>100&&!(old?.kind==='flank'&&old.committed)){kind='flank';reason='Exploit exposed ranged troops';}
+ else if(t.mounted>.5&&(mission==='flank'||target.traits?.antiCavalry<.35&&target.traits?.shooters>.25)&&nearest.d>100&&!old?.committed){kind='flank';reason='Exploit exposed ranged troops';}
  else if(reserve&&nearest.d>110&&!stalled){kind='hold';reason='Reserve position';}
  else if(protect&&t.protection>.48&&aiNearest(protect.center,enemy.list).d<130&&nearest.d>70){kind='screen';reason='Protect nearby ranged group';}
- else if(doctrine==='defend'&&t.protection>t.aggression&&nearest.d>75){kind='hold';reason='Defensible local formation';}
+ else if((mission==='defend'||doctrine==='defend'&&t.protection>t.aggression)&&nearest.d>75){kind='hold';reason='Defensible local formation';}
  else if(doctrine==='regroup'&&t.health<.7&&nearest.d>75){kind='regroup';reason='Army regroup instruction';}
- else if(t.aggression>.60&&ratio>.85){kind='attack';reason='Local assault opportunity';}
+ else if((mission==='assault'||t.aggression>.60)&&ratio>.85){kind='attack';reason='Local assault opportunity';}
  const urgent=contact||weak||threatened||stalled;
  const oldAge=elapsed-(old?.since??elapsed),arrived=old?.goal&&dist(c,old.goal)<36;
  if(old&&['flank','reroute'].includes(old.kind)&&!arrived&&!contact&&!weak&&oldAge<12&&(!stalled||oldAge<5)){kind=old.kind;reason=old.reason;target=options.find(x=>x.id===old.targetId)||target;}
@@ -944,10 +1019,11 @@ function localCommander(q,own,enemy,g,requests){
  let goal=same&&['hold','withdraw','flank','reroute','regroup'].includes(kind)&&old.goal?old.goal:commanderGoal(q,target,kind,f,l,old);
  if(kind==='screen'&&protect)goal=commanderPoint(q.members[0],{x:protect.center.x+f.x*45,y:protect.center.y+f.y*45});
  if(kind==='support'&&supportAnchor){const dx=target.center.x-supportAnchor.center.x,dy=target.center.y-supportAnchor.center.y,d=Math.hypot(dx,dy)||1;goal=commanderPoint(q.members[0],{x:supportAnchor.center.x-dx/d*45,y:supportAnchor.center.y-dy/d*45});}
- if(kind==='intercept'&&requested)goal=commanderPoint(q.members[0],{x:requested.center.x+f.x*50,y:requested.center.y+f.y*50});
+ if(kind==='intercept'&&(assignedAnchor||requested)){const a=assignedAnchor||requested;goal=commanderPoint(q.members[0],{x:a.center.x+f.x*50,y:a.center.y+f.y*50});}
+ if(mission==='flank'&&kind==='flank'&&assignment?.wing!=='center'&&!same){const sign=assignment.wing==='left'?-1:1,axis=g.axis,side={x:-axis.y,y:axis.x},span=Math.max(90,Math.min(185,target.members.length*12)),p=commanderPoint(q.members[0],{x:target.center.x-axis.x*35+side.x*sign*span,y:target.center.y-axis.y*35+side.y*sign*span});if(route(q.members[0],p))goal=p;}
  if(same&&old.goal&&dist(old.goal,goal)<30)goal=old.goal;
  if(kind==='reroute'&&(!same||oldAge>9&&stalled)){goal=commanderGoal(q,target,kind,f,l,old);idle=0;}
- return {kind,reason,goal,targetId:target.id,target:{...target.center},since:same?old.since:elapsed,idle,committed:kind==='attack'&&old?.kind==='flank'||old?.committed&&old.targetId===target.id,request:threatened&&t.ready>1,sample:{at:elapsed,center:{...c},enemyHealth,ownHealth}};
+ return {kind,reason,goal,targetId:target.id,target:{x:target.center.x,y:target.center.y},mission:mission||null,wing:assignment?.wing||null,since:same?old.since:elapsed,idle,committed:kind==='attack'&&old?.kind==='flank'||old?.committed&&old.targetId===target.id,request:threatened&&t.ready>1,sample:{at:elapsed,center:{...c},enemyHealth,ownHealth}};
 }
 function updateCommanders(){
  if(!aiEnabled)return;
