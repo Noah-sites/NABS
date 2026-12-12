@@ -789,14 +789,14 @@ function localCommander(q,own,enemy,g,requests){
  const dx=target.center.x-c.x,dy=target.center.y-c.y,len=Math.hypot(dx,dy)||1,f={x:dx/len,y:dy/len},l={x:-f.y,y:f.x};
  const local=enemy.list.filter(u=>dist(c,u)<150),friends=own.list.filter(u=>dist(c,u)<150),ratio=aiStrength(friends)/Math.max(.1,aiStrength(local));
  const contact=q.members.some(u=>aiNearest(u,local).d<48);
- const inRange=q.members.some(u=>types[u.k].shot&&local.concat(local.length?[]:[e]).some(v=>bodyGap(u,v)<=types[u.k].a&&(types[u.k].lob||!blocker(u.x,u.y,v.x,v.y,0,true))));
+ const inRange=q.members.some(u=>types[u.k].shot&&enemy.list.some(v=>dist(u,v)<=types[u.k].a+bodyExtent(v)&&bodyGap(u,v)<=types[u.k].a&&(types[u.k].lob||!blocker(u.x,u.y,v.x,v.y,0,true))));
  const threatened=nearest.d<95&&ratio<.65,weak=t.health<.52&&t.morale<52&&ratio<.8;
  const requested=requests.filter(x=>x.id!==q.id&&dist(c,x.center)<240).sort((a,b)=>dist(c,a.center)-dist(c,b.center))[0];
  const protect=own.groups.filter(x=>x.id!==q.id&&(x.traits?.shooters>.55||x.traits?.support>.5)&&dist(c,x.center)<190).sort((a,b)=>dist(c,a.center)-dist(c,b.center))[0];
- const enemyHealth=enemy.list.reduce((n,u)=>n+u.h,0),ownHealth=q.members.reduce((n,u)=>n+u.h,0);
+ const enemyHealth=target.members.reduce((n,u)=>n+u.h,0),ownHealth=q.members.reduce((n,u)=>n+u.h,0);
  let idle=old?.idle||0;if(old?.sample&&elapsed-old.sample.at>=.45){
-   const progress=dist(c,old.sample.center),damage=Math.abs(enemyHealth-old.sample.enemyHealth)+Math.abs(ownHealth-old.sample.ownHealth);
-   idle=damage<1&&progress<4?idle+1:Math.max(0,idle-2);
+   const progress=old.goal?dist(old.sample.center,old.goal)-dist(c,old.goal):dist(c,old.sample.center),damage=(old.targetId===target.id?Math.abs(enemyHealth-old.sample.enemyHealth):2)+Math.abs(ownHealth-old.sample.ownHealth);
+   idle=damage<1&&progress<3?idle+1:Math.max(0,idle-2);
  }
  const stalled=idle>=9,doctrine=g?.chosen||'advance',reserve=g?.reserves.has(q.id)&&!g.reserveReleased;
  let kind='advance',reason='Close with local enemy';
@@ -850,8 +850,7 @@ function march(u,t,o,dt,pressure,fallBack){let p=route(u,o);if(!p){u.vx*=.8;u.vy
  const damping=Math.min(1,dt*8);u.vx+=(vx-u.vx)*damping;u.vy+=(vy-u.vy)*damping;
  u.x=clamp(u.x+(u.vx+u.kx)*dt,t.r,W-t.r);u.y=clamp(u.y+(u.vy+u.ky)*dt,t.r,H-t.r);u.kx*=Math.exp(-dt*6);u.ky*=Math.exp(-dt*6);u.stamina=clamp(u.stamina-dt*2.1,0,100);u.swingTime=0;u.hitSet=null;u.aim=0;u.braced=false;u.target=null;if(obstacles.length||mounted(u))resolveTerrain(u);return true;}
 function tick(dt){elapsed+=dt;frame++;if(frame%24===1)updateBattalionTraits();updateGenerals();if(frame%36===1||frame%24===1&&elapsed<.1)updateCommanders();updateSupport(dt);if(frame%12===1)tactics(.2);if(frame%24===1)refreshFormations();const pressure=pikePressure();for(let u of units){if(u.h<=0||u.routed)continue;let t=types[u.k];u.chargeRest=Math.max(0,u.chargeRest-dt);u.cd-=dt*u.haste*(.65+.35*u.stamina/100)*(u.k===11?1+.45*(1-u.h/u.max):1);u.stagger=Math.max(0,u.stagger-dt);u.clashCD=Math.max(0,u.clashCD-dt);u.hit=Math.max(0,u.hit-dt);u.attack=Math.max(0,u.attack-dt);if(u.routing){retreat(u,dt);continue;}if(orderTravel(u,t,dt,pressure))continue;let v=u.target;if(!v||v.h<=0||v.routed||(!t.pike&&u.order?.kind!=='attackMove'&&frame%12===u.id%12)){let best=Infinity;v=null;for(let e of units){if(e.side===u.side||e.h<=0||e.routed)continue;let dd=(e.x-u.x)**2+(e.y-u.y)**2;if(u.k===12&&(types[e.k].support||types[e.k].shot))dd*=.12;if(dd<best){best=dd;v=e}}u.target=v}if(u.order?.kind==='attackMove'&&u.target?.h>0&&!u.target.routed)v=u.target;if(u.order?.kind==='attack'){const enemy=u.order.target;if(enemy&&enemy.h>0&&!enemy.routed){v=enemy;u.target=enemy;}else{u.order=null;}}if(!v)continue;const holding=u.order?.kind==='hold';let path=holding||t.lob&&bodyGap(u,v)<=t.a?{x:v.x,y:v.y,direct:true}:route(u,v),siege=false;
-if(!path&&u.formation){path=route(u,u.formation);}
-if(!path){const structure=siegeChoice(u,v);if(structure){v=structure;siege=true;path={x:v.x,y:v.y,direct:true};}else{u.vx*=.8;u.vy*=.8;continue;}}
+if(!path){const structure=siegeChoice(u,v);if(structure){v=structure;siege=true;path={x:v.x,y:v.y,direct:true};}else if(u.formation){path=route(u,u.formation);}if(!path){u.vx*=.8;u.vy*=.8;continue;}}
 let dx=v.x-u.x,dy=v.y-u.y,d=Math.hypot(dx,dy)||.01,gap=bodyGap(u,v),reach=t.a+d-gap;
 const clearAttack=t.lob||siege||!blocker(u.x,u.y,v.x,v.y,0,true);
 const routing=!holding&&!siege&&!path.direct&&(gap>t.a||!clearAttack);
