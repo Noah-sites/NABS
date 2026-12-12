@@ -17,7 +17,8 @@ A miniature medieval Total War-style tactical strategy game with the physics-dri
 | 0.13 | Intelligent enemy generals: flanking, defensive positioning and tactical reactions | Complete |
 | 0.13.1 | Edge-based demo army deployment on all maps | Complete |
 | 0.13.2 | Context-driven general decisions, commitment and tactical memory | Complete |
-| 0.14 | Battlefield objectives and reinforcements | Next |
+| 0.13.3 | Group-centric tactical AI overhaul: persistent battalions, wings, delegated tactics and coordinated operations | Next |
+| 0.14 | Battlefield objectives and reinforcements | Planned |
 | 0.15 | Castle construction and custom map editor | Planned |
 | 0.16 | Army customization and saved armies | Planned |
 | 0.17 | Factions and unique troops | Planned |
@@ -43,3 +44,10 @@ Build combat and tactical systems before campaign systems. Keep Sandbox, General
 - v0.13.1 — Edge deployment; code commit `bdf5cd7`. Demo armies deploy near opposite map ends, with a shared collision- and terrain-aware placement routine. All 12 maps verified: full original intended rosters (34, 68 or 80 per side), no starting overlap, furthest unit center within 26% of its own edge on standard maps, 24% on XL plains/rivers, 19% on fortress/forest and 16% on mountain. Three-second simulated battles, drawing and exact redeployment passed on all 12 maps. Manual placement unchanged; live browser testing still outstanding. Next: v0.14 objectives and reinforcements.
 
 - v0.13.2 — Context-driven generals; code commit `490e1c6`. Replaced fixed-priority doctrine selection with context scoring: troop composition, relative strength and ranged firepower, terrain/barriers, high ground, pike counters, rear threats, health and morale. Personality weights, 8–13 second minimum plan age before routine switching, emergency overrides, recent combat-result memory, stagnation penalties and persistent terrain-scored cavalry wings. Regrouping uses a fixed rally point; dismounted units are reclassified. Live readout explains the chosen doctrine. All 12 maps passed up to 20 simulated seconds with balanced generals; controlled scenarios verified cavalry flank vs exposed archers, avoiding flank vs pike-heavy army, differing personality decisions, and preserved human control. Some symmetric scenarios legitimately chose the same doctrine. Full-length strategy effectiveness, actual siege breakthrough success and live mobile performance remain unverified. Next: v0.14 objectives and reinforcements.
+
+## v0.13.3 design direction — group-centric command
+- User preference: a more segmented, larger-scale tactical hierarchy inspired by Bannerlord, with several independently controlled squadrons of the same or different types. Groups, not individual soldiers, are the fundamental tactical unit.
+- Army general assigns intent and objectives to wings/task forces; wing logic coordinates several persistent battalions; battalion AI chooses local behaviors, formation, facing, pace and targets; individual AI handles combat and physics.
+- Groups have stable IDs, membership, role, formation, position, cohesion, morale and orders. Preserve player-defined groups and automatic grouping; allow selecting one or multiple groups. Do not force every unit of a type into a single formation.
+- Proposed waves: (1) group model and selection, (2) wing/task-force allocation and delegated behavior, (3) dynamic formation layouts and terrain positions, (4) context-driven multi-group operations with readiness/phase conditions, (5) regroup, split/merge and reserves/counter-tactics, (6) all-map and full-length performance/balance tests. No gameplay implementation yet.
+- Equal AI capabilities on both sides; player orders protected. Avoid rigid scripted strategy cycles. Keep per-frame work localized, and review the roadmap/maps after each update.
