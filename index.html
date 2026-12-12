@@ -872,22 +872,20 @@ function assignArmyObjectives(g,own,enemy,ctx,threats,ratio,contact){
  const strength=new Map(targets.map(x=>[x.id,Math.max(.8,aiStrength(x.members))])),allocated=new Map(),next=new Map(),protectedBy=new Set();
  const rear=groups.filter(q=>q.traits.shooters>.4||q.traits.support>.45||q.traits.siege>.35);
  const front=groups.filter(q=>q.traits.foot>.45&&q.traits.support<.55);
- const mobile=groups.filter(q=>q.traits.mounted>.5);
- const threatened=rear.map(q=>({q,e:aiNearest(q.center,enemy.list)})).filter(x=>x.e.hit&&x.e.d<125).sort((a,b)=>a.e.d-b.e.d);
- const p=AI_PROFILES[g.profile]||AI_PROFILES.balanced;
+  const threatened=rear.map(q=>({q,e:aiNearest(q.center,enemy.list)})).filter(x=>x.e.hit&&x.e.d<125).sort((a,b)=>a.e.d-b.e.d);
  // Assign only as many relief groups as the threatened sectors need.
  const relief=new Map();
  for(const x of threatened){const options=front.filter(q=>q.id!==x.q.id&&!relief.has(q.id)&&q.traits.health>.42&&dist(q.center,x.q.center)<260).sort((a,b)=>dist(a.center,x.q.center)-dist(b.center,x.q.center)+90*(b.traits.antiCavalry-a.traits.antiCavalry));
    if(options.length){const q=options[0];relief.set(q.id,x);g.reserveCommitted.add(q.id);}}
  function allocate(q,mission,target,anchor=null){
    const w=wing.get(q.id),old=g.assignments.get(q.id);
-   const same=old?.mission===mission&&old.targetId===target?.id&&old.anchorId===anchor?.id;
+   const same=old?.mission===mission&&old.targetId===(target?.id??null)&&old.anchorId===(anchor?.id??null);
    const a={wing:w,mission,targetId:target?.id??null,anchorId:anchor?.id??null,since:same?old.since:elapsed};
    next.set(q.id,a);
    if(target&&['assault','advance','flank','breach','intercept','defend'].includes(mission))allocated.set(target.id,(allocated.get(target.id)||0)+aiStrength(q.members));
  }
  function pick(q,mission,near=null){
-   const t=q.traits,old=g.assignments.get(q.id),w=wing.get(q.id),qPower=aiStrength(q.members);
+   const old=g.assignments.get(q.id),qPower=aiStrength(q.members);
    let best=null,bestScore=Infinity;
    for(const x of targets){
      const d=dist(q.center,x.center),delta=Math.abs(offset(x.center)-offset(q.center)),load=(allocated.get(x.id)||0)/strength.get(x.id);
@@ -904,8 +902,9 @@ function assignArmyObjectives(g,own,enemy,ctx,threats,ratio,contact){
  }
  const ranked=[...groups].sort((a,b)=>Number(relief.has(b.id))-Number(relief.has(a.id))||Number(b.traits.foot>.45)-Number(a.traits.foot>.45)||b.traits.strength-a.traits.strength||a.id-b.id);
  for(const q of ranked){
-   const t=q.traits,local=aiNearest(q.center,enemy.list).d,old=g.assignments.get(q.id);
+   const t=q.traits,local=aiNearest(q.center,enemy.list).d;
    let mission='advance',anchor=null,target=null;
+   if(g.reserves.has(q.id)&&local<=115)g.reserveCommitted.add(q.id);
    if(relief.has(q.id)){mission='intercept';anchor=relief.get(q.id).q;target=pick(q,mission,anchor.center);}
    else if(t.health<.45&&t.morale<48&&ratio<.85&&local>65){mission='rally';}
    else if(g.reserves.has(q.id)&&!g.reserveReleased&&!g.reserveCommitted.has(q.id)&&local>115){mission='reserve';}
@@ -916,8 +915,8 @@ function assignArmyObjectives(g,own,enemy,ctx,threats,ratio,contact){
    else if(t.foot>.45&&t.protection>.40&&rear.length&&(g.profile==='defensive'||ctx.key==='screen'||threatened.length)){
      anchor=rear.filter(x=>x.id!==q.id&&!protectedBy.has(x.id)&&dist(q.center,x.center)<240).sort((a,b)=>dist(q.center,a.center)-dist(q.center,b.center))[0];if(anchor){mission='screen';protectedBy.add(anchor.id);}
    }
-   if(mission==='advance'&&(ctx.key==='push'||g.profile==='aggressive'||t.aggression>.60))mission='assault';
-   if(mission==='advance'&&(ctx.key==='defend'||g.profile==='defensive')&&t.protection>.40&&local>75&&g.stagnant<3)mission='defend';
+   if(mission==='advance'&&(ctx.key==='push'||g.profile==='aggressive'||t.aggression>.60&&g.profile!=='defensive'))mission='assault';
+   if(mission==='advance'&&(ctx.key==='defend'||g.profile==='defensive')&&t.protection>.35&&local>75&&g.stagnant<3)mission='defend';
    if(mission==='advance'&&ctx.key==='regroup'&&t.health<.65&&local>75)mission='rally';
    if(mission==='advance'&&ctx.key==='breach'&&t.foot>.45)mission='breach';
    if(!target)target=pick(q,mission);
@@ -976,7 +975,7 @@ function localCommander(q,own,enemy,g,requests){
  const preferred=options.reduce((best,x)=>targetValue(x)<targetValue(best)?x:best);
  let target=options.find(x=>x.id===old?.targetId)||preferred;
  if(targetValue(preferred)+65<targetValue(target))target=preferred;
- const assigned=options.find(x=>x.id===assignment?.targetId);if(assigned&&nearest.d>70&&(mission==='flank'||mission==='intercept'||targetValue(assigned)<targetValue(preferred)+Math.max(140,dist(c,preferred.center)*.45)))target=assigned;
+ const assigned=options.find(x=>x.id===assignment?.targetId);if(assigned&&nearest.d>70&&(mission==='flank'||mission==='intercept'||targetValue(assigned)<targetValue(preferred)+Math.max(95,dist(c,preferred.center)*.35)))target=assigned;
  const dx=target.center.x-c.x,dy=target.center.y-c.y,len=Math.hypot(dx,dy)||1,f={x:dx/len,y:dy/len},l={x:-f.y,y:f.x};
  const local=enemy.list.filter(u=>dist(c,u)<150),friends=own.list.filter(u=>dist(c,u)<150),ratio=aiStrength(friends)/Math.max(.1,aiStrength(local));
  const contact=q.members.some(u=>aiNearest(u,local).d<48);
@@ -989,7 +988,7 @@ function localCommander(q,own,enemy,g,requests){
  const enemyHealth=target.members.reduce((n,u)=>n+u.h,0),ownHealth=q.members.reduce((n,u)=>n+u.h,0);
  let idle=old?.idle||0;if(old?.sample&&elapsed-old.sample.at>=.45){
    const progress=old.goal?dist(old.sample.center,old.goal)-dist(c,old.goal):dist(c,old.sample.center),damage=(old.targetId===target.id?Math.abs(enemyHealth-old.sample.enemyHealth):2)+Math.abs(ownHealth-old.sample.ownHealth);
-   const supporting=old.kind==='support'&&old.goal&&dist(c,old.goal)<48;idle=!supporting&&damage<1&&progress<3?idle+1:Math.max(0,idle-2);
+   const supporting=(old.kind==='support'||old.kind==='hold'&&mission==='reserve'&&!g.reserveReleased)&&old.goal&&dist(c,old.goal)<48;idle=!supporting&&damage<1&&progress<3?idle+1:Math.max(0,idle-2);
  }
  const stalled=idle>=9,doctrine=g?.chosen||'advance',reserve=mission==='reserve'||!assignment&&g?.reserves.has(q.id)&&!g.reserveReleased;
  let kind='advance',reason='Close with local enemy';
@@ -1001,7 +1000,7 @@ function localCommander(q,own,enemy,g,requests){
  else if(mission==='rally'&&nearest.d>75){kind='withdraw';reason='Recover behind the line';}
  else if(mission==='screen'&&assignedAnchor&&nearest.d>70){kind='screen';reason='Army rear guard assignment';}
  else if(requested&&t.foot>.5&&t.health>.55&&nearest.d>70){kind='intercept';reason='Respond to nearby support request';target=options.reduce((best,x)=>dist(x.center,requested.center)<dist(best.center,requested.center)?x:best);}
- else if(t.shooters>.55){kind=inRange?'hold':'skirmish';reason=inRange?'Effective firing range':'Approach firing range';if(threatened&&nearest.d<65){kind='withdraw';reason='Ranged group exposed';}}
+ else if(t.shooters>.52){kind=inRange?'hold':'skirmish';reason=inRange?'Effective firing range':'Approach firing range';if(threatened&&nearest.d<65){kind='withdraw';reason='Ranged group exposed';}}
  else if(t.support>.55&&supportAnchor){kind='support';reason='Support nearby fighting troops';}
  else if(t.mounted>.5&&(mission==='flank'||target.traits?.antiCavalry<.35&&target.traits?.shooters>.25)&&nearest.d>100&&!old?.committed){kind='flank';reason='Exploit exposed ranged troops';}
  else if(reserve&&nearest.d>110&&!stalled){kind='hold';reason='Reserve position';}
@@ -1018,9 +1017,10 @@ function localCommander(q,own,enemy,g,requests){
  const same=old?.kind===kind&&old.targetId===target.id;
  let goal=same&&['hold','withdraw','flank','reroute','regroup'].includes(kind)&&old.goal?old.goal:commanderGoal(q,target,kind,f,l,old);
  if(kind==='screen'&&protect)goal=commanderPoint(q.members[0],{x:protect.center.x+f.x*45,y:protect.center.y+f.y*45});
+ if(mission==='fire'&&kind==='skirmish'&&assignedAnchor&&nearest.d>95){const a=assignedAnchor.center,shooters=q.members.filter(u=>types[u.k].shot),reach=shooters.length?Math.min(...shooters.map(u=>types[u.k].a))*.78:95;const dx=target.center.x-a.x,dy=target.center.y-a.y,d=Math.hypot(dx,dy)||1;const back=Math.max(35,Math.min(95,reach-d));const p=commanderPoint(q.members[0],{x:a.x-dx/d*back,y:a.y-dy/d*back});if(dist(p,target.center)<reach+35&&route(q.members[0],p))goal=p;}
  if(kind==='support'&&supportAnchor){const dx=target.center.x-supportAnchor.center.x,dy=target.center.y-supportAnchor.center.y,d=Math.hypot(dx,dy)||1;goal=commanderPoint(q.members[0],{x:supportAnchor.center.x-dx/d*45,y:supportAnchor.center.y-dy/d*45});}
  if(kind==='intercept'&&(assignedAnchor||requested)){const a=assignedAnchor||requested;goal=commanderPoint(q.members[0],{x:a.center.x+f.x*50,y:a.center.y+f.y*50});}
- if(mission==='flank'&&kind==='flank'&&assignment?.wing!=='center'&&!same){const sign=assignment.wing==='left'?-1:1,axis=g.axis,side={x:-axis.y,y:axis.x},span=Math.max(90,Math.min(185,target.members.length*12)),p=commanderPoint(q.members[0],{x:target.center.x-axis.x*35+side.x*sign*span,y:target.center.y-axis.y*35+side.y*sign*span});if(route(q.members[0],p))goal=p;}
+ if(mission==='flank'&&kind==='flank'&&assignment?.wing&&assignment.wing!=='center'&&!same){const sign=assignment.wing==='left'?-1:1,axis=g.axis,side={x:-axis.y,y:axis.x},span=Math.max(90,Math.min(185,target.members.length*12)),p=commanderPoint(q.members[0],{x:target.center.x-axis.x*35+side.x*sign*span,y:target.center.y-axis.y*35+side.y*sign*span});if(route(q.members[0],p))goal=p;}
  if(same&&old.goal&&dist(old.goal,goal)<30)goal=old.goal;
  if(kind==='reroute'&&(!same||oldAge>9&&stalled)){goal=commanderGoal(q,target,kind,f,l,old);idle=0;}
  return {kind,reason,goal,targetId:target.id,target:{x:target.center.x,y:target.center.y},mission:mission||null,wing:assignment?.wing||null,since:same?old.since:elapsed,idle,committed:kind==='attack'&&old?.kind==='flank'||old?.committed&&old.targetId===target.id,request:threatened&&t.ready>1,sample:{at:elapsed,center:{...c},enemyHealth,ownHealth}};
