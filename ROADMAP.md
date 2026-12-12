@@ -13,8 +13,8 @@ A miniature medieval Total War-style tactical strategy game with the physics-dri
 | Version | Scope | Status |
 | --- | --- | --- |
 | 0.11 | General mode: live selection and move, attack, hold and retreat orders; preserve autonomous sandbox mode | Complete |
-| 0.12 | Advanced formations, battalion selection, grouping and formation movement | Next |
-| 0.13 | Intelligent enemy generals: flanking, defensive positioning and tactical reactions | Planned |
+| 0.12 | Adaptive formations, automatic local squads, coordinated movement | Complete |
+| 0.13 | Intelligent enemy generals: flanking, defensive positioning and tactical reactions | Next |
 | 0.14 | Battlefield objectives and reinforcements | Planned |
 | 0.15 | Castle construction and custom map editor | Planned |
 | 0.16 | Army customization and saved armies | Planned |
@@ -33,3 +33,5 @@ Build combat and tactical systems before campaign systems. Keep Sandbox, General
 - Roadmap recorded following the v0.10.1 update. Next: v0.11 General mode.
 
 - v0.11 — General Mode; implementation commit `60cdf28`. Added move, targeted attack, attack-move, hold, retreat, auto, selection and command overlays; preserved camera, minimap and autonomous sandbox. Mocked canvas simulation: all 12 maps tested in both modes, with deployment, movement, hold, auto, camera and finite-state checks. Separate grassland test verified movement arrival, target selection and retreat/auto order assignment. Live browser/mobile interaction, sustained pathfinding performance and tactical balance remain unverified; enemy uses existing autonomous AI, advanced battalions deferred to 0.12. Next: 0.12 advanced formations and battalions.
+
+- v0.12 — Contextual formations; final implementation commit `bb618a8`. Persistent automatic local same-role cohorts, threat-facing lines, terrain-aware narrow columns, soft cohesion, melee release, ranged/support screening, limited cavalry flank steering, role-layered command destinations and shared march pace. Toggle Smart formations to disable. All 12 maps ran 10-second Sandbox simulations; earlier pass also exercised General Mode movement, hold, auto and camera on all maps. Focused checks passed line formation, close-combat release, choke columns, command role layering and shared pace. Browser/mobile playtesting, full battle balance, and guaranteed traversal of every choke remain unverified. Named player battalions, saved control groups and manual formation presets/rotation are not implemented; keep as a potential v0.12.1 follow-up before v0.13. Next major milestone: intelligent enemy generals.
