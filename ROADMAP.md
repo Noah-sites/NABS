@@ -7,11 +7,13 @@ A miniature medieval Total War-style tactical strategy game with the physics-dri
 - v0.10: 22 unit types, morale, stamina, formation cohesion, shields, cavalry, elevation, friendly fire and siege mechanics.
 - v0.10.1: 12 battlefields, including five grand maps, zoom/pan/minimap, balanced demo deployment and scalable navigation.
 
+- v0.11: selectable Sandbox/General modes, command either army, live and paused orders, individual/box/type/army selection and command indicators.
+
 ## Planned releases
 | Version | Scope | Status |
 | --- | --- | --- |
-| 0.11 | General mode: live selection and move, attack, hold and retreat orders; preserve autonomous sandbox mode | Next |
-| 0.12 | Advanced formations, battalion selection, grouping and formation movement | Planned |
+| 0.11 | General mode: live selection and move, attack, hold and retreat orders; preserve autonomous sandbox mode | Complete |
+| 0.12 | Advanced formations, battalion selection, grouping and formation movement | Next |
 | 0.13 | Intelligent enemy generals: flanking, defensive positioning and tactical reactions | Planned |
 | 0.14 | Battlefield objectives and reinforcements | Planned |
 | 0.15 | Castle construction and custom map editor | Planned |
@@ -29,3 +31,5 @@ Build combat and tactical systems before campaign systems. Keep Sandbox, General
 ## Release log
 - v0.10.1 — Grand Battlefields; final commit `5053176`. All 12 maps passed initial simulated checks; five new maps passed 10-second simulations and balanced deployment checks. Actual mobile/browser performance remains unverified. The 300-unit cap remains.
 - Roadmap recorded following the v0.10.1 update. Next: v0.11 General mode.
+
+- v0.11 — General Mode; implementation commit `60cdf28`. Added move, targeted attack, attack-move, hold, retreat, auto, selection and command overlays; preserved camera, minimap and autonomous sandbox. Mocked canvas simulation: all 12 maps tested in both modes, with deployment, movement, hold, auto, camera and finite-state checks. Separate grassland test verified movement arrival, target selection and retreat/auto order assignment. Live browser/mobile interaction, sustained pathfinding performance and tactical balance remain unverified; enemy uses existing autonomous AI, advanced battalions deferred to 0.12. Next: 0.12 advanced formations and battalions.
