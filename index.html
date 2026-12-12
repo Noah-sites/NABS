@@ -623,16 +623,21 @@ function planGeneral(g,own,enemy){
  const underPressure=threats.length>0;
  const canWait=elapsed<p.wait&&closest>105&&!contact&&own.foot.length>0&&(own.ranged.length>=enemy.ranged.length||g.profile==='defensive');
  const rangedAdv=own.ranged.length>enemy.ranged.length*1.25&&own.ranged.length>2;
- const defend=!underPressure&&canWait&&(g.profile==='defensive'||ratio<p.attack||rangedAdv&&g.profile!=='aggressive');
- const recover=loss>.32&&ratio<.72&&own.health<.65&&closest<160&&elapsed-g.lastContact<5;
+ const defend=!underPressure&&canWait&&(g.profile==='defensive'||g.profile!=='aggressive'&&(ratio<p.attack||rangedAdv));
+ const offensive=!defend&&!underPressure&&(g.profile==='aggressive'||ratio>p.attack);
+ const recover=loss>.32&&ratio<.72&&own.health<.65&&closest<160&&elapsed-g.lastContact<5&&elapsed>(g.regroupUntil||0);
+ if(recover)g.regroupUntil=elapsed+8;
+ const regrouping=recover||elapsed<(g.regroupUntil||0)-4;
  const exploit=own.cav.length>0&&enemy.ranged.length>0&&p.flank>=.55;
  if(!g.reserveReleased&&(contact&&loss>.12||underPressure||elapsed>p.wait+15||ratio<.7||own.foot.length<=4))g.reserveReleased=true;
- g.plan=underPressure?'Counter-flank':recover?'Regroup':defend?'Defensive line':exploit?'Flanking attack':ratio>p.attack?'Offensive push':'Measured advance';
+ g.plan=underPressure?'Counter-flank':regrouping?'Regroup':defend?'Defensive line':exploit?'Flanking attack':offensive?'Offensive push':'Measured advance';
  g.note='Strength '+Math.round(ratio*100)+'% of enemy · '+(g.reserveReleased?'reserves committed':g.reserves.size?g.reserves.size+' reserve squads':'no reserve squad');
  g.plans++;
  const instructions=[];
  const push=(u,kind,point=null,target=null)=>instructions.push({u,kind,point,target});
  const protectedPoint=rear.length?aiCenter(rear):own.center;
+ // Use enemy local concentrations, rather than selecting a single target for the entire army.
+ const weakGroups=enemy.groups.filter(q=>q.members.length&&['ranged','support','siege','infantry'].includes(q.role));
  const defender=underPressure?own.groups.filter(q=>q.role==='front'||q.role==='infantry').sort((a,b)=>dist(a.center,protectedPoint)-dist(b.center,protectedPoint))[0]:null;
  for(const q of own.groups){
    const near=aiNearest(q.center,enemy.list),role=q.role;
@@ -645,7 +650,7 @@ function planGeneral(g,own,enemy){
      const offset=clamp((u.x-q.center.x)*l.x+(u.y-q.center.y)*l.y,-95,95);
      if(threat){push(u,'attack',null,aiLocalTarget(u,threats,role,threat));continue;}
      if(reserve&&local.d>85){const anchor=g.starts.get(u.id)||g.initialCenter;push(u,'holdAt',{x:anchor.x-f.x*45,y:anchor.y-f.y*45});continue;}
-     if(recover&&local.d>45&&['front','infantry','support'].includes(role)){push(u,'move',{x:u.x-f.x*80,y:u.y-f.y*80});continue;}
+     if(regrouping&&local.d>45&&['front','infantry','support'].includes(role)){push(u,'move',{x:u.x-f.x*80,y:u.y-f.y*80});continue;}
      if(role==='support'&&screen&&local.d>45){const behind={x:screen.x-f.x*52+l.x*offset*.35,y:screen.y-f.y*52+l.y*offset*.35};if(dist(u,behind)>35){push(u,'move',behind);continue;}push(u,'auto');continue;}
      if((role==='ranged'||role==='siege')&&target){const t=types[u.k],inRange=bodyGap(u,target)<=t.a*.95,clear=t.lob||!blocker(u.x,u.y,target.x,target.y,0,true);
        if(local.d<45&&screen){push(u,'move',{x:screen.x-f.x*65,y:screen.y-f.y*65});continue;}
@@ -663,6 +668,14 @@ function planGeneral(g,own,enemy){
        push(u,'attack',null,target);continue;
      }
      if(defend&&local.d>Math.max(65,types[u.k].a+12)){const anchor=g.starts.get(u.id)||g.initialCenter;push(u,'holdAt',anchor);continue;}
+     if(defend&&['front','infantry'].includes(role)){push(u,'hold');continue;}
+     if(offensive&&['front','infantry'].includes(role)&&local.d>100&&!contact&&target){
+       const focus=weakGroups.length?weakGroups.reduce((best,e)=>{const value=z=>dist(q.center,z.center)+z.members.length*5;return value(e)<value(best)?e:best;}):null;
+       const point=focus&&g.profile==='opportunistic'?focus.center:target;
+       // Short coordinated advances preserve the line and keep original melee AI active on contact.
+       const d=dist(q.center,point),advance=Math.min(95,Math.max(0,d-65)),dx=(point.x-q.center.x)/Math.max(1,d),dy=(point.y-q.center.y)/Math.max(1,d);
+       if(advance>25){push(u,'advance',{x:u.x+dx*advance,y:u.y+dy*advance});continue;}
+     }
      // Frontline uses the original local combat/formation logic, not a forced dogpile.
      push(u,'auto');
    }
@@ -676,10 +689,11 @@ function applyGeneralOrder(q){
  if(kind==='attack'&&target){if(old?.kind==='attack'&&old.target===target)return;u.order={kind:'attack',target,x:target.x,y:target.y,ai:true};u.target=target;return;}
  if(kind==='hold'){if(old?.kind==='hold')return;u.order={kind:'hold',x:u.x,y:u.y,ai:true};return;}
  if(!point)return;
+ if(old?.ai&&dist(old,point)<30&&(old.kind==='move'||old.kind==='hold'||old.kind==='attackMove'))return;
  const goal=strategicPoint(u,point);if(!goal){if(old?.ai)u.order=null;return;}
- if(old?.ai&&dist(old,goal)<42&&(old.kind==='move'||old.kind==='hold'))return;
+ if(old?.ai&&dist(old,goal)<42&&(old.kind==='move'||old.kind==='hold'||old.kind==='attackMove'))return;
  if(dist(u,goal)<20){u.order={kind:'hold',x:u.x,y:u.y,ai:true};return;}
- u.order={kind:'move',...goal,ai:true,marchSpeed:types[u.k].v};u.target=null;u.aim=0;
+ u.order={kind:kind==='advance'?'attackMove':'move',...goal,ai:true,marchSpeed:types[u.k].v};u.target=null;u.aim=0;
 }
 function updateGenerals(){
  if(!aiEnabled)return;if(!generals.length)initGenerals();if(elapsed<nextPlan)return;nextPlan=elapsed+2.4;
@@ -690,8 +704,9 @@ function updateGenerals(){
 }
 function orderTravel(u,t,dt,pressure){const o=u.order;if(!o||o.kind==='attack')return false;
  if(o.kind==='hold'){if(dist(u,o)>Math.max(12,t.r+4)&&!units.some(e=>e.side!==u.side&&e.h>0&&dist(u,e)<t.r+types[e.k].r+10))return march(u,t,o,dt,pressure,false);return false;}
+ if(o.ai&&o.kind==='move'&&units.some(e=>e.side!==u.side&&aiAlive(e)&&bodyGap(u,e)<Math.min(t.a+8,30))){u.order=null;return false;}
  if(o.kind==='attackMove'){let enemy=null,best=Infinity;for(const e of units){if(e.side===u.side||e.h<=0||e.routed)continue;const d=bodyGap(u,e);if(d<=t.a+30&&d<best&&(t.lob||!blocker(u.x,u.y,e.x,e.y,0,true))){enemy=e;best=d;}}if(enemy){u.target=enemy;return false;}}
- if(dist(u,o)<=Math.max(9,t.r*.7)){u.order={kind:'hold',x:u.x,y:u.y,ai:o.ai};u.vx*=.3;u.vy*=.3;return false;}return march(u,t,o,dt,pressure,o.kind==='retreat');}
+ if(dist(u,o)<=Math.max(9,t.r*.7)){u.order=o.ai&&o.kind==='attackMove'?null:{kind:'hold',x:u.x,y:u.y,ai:o.ai};u.vx*=.3;u.vy*=.3;return false;}return march(u,t,o,dt,pressure,o.kind==='retreat');}
 function march(u,t,o,dt,pressure,fallBack){let p=route(u,o);if(!p){u.vx*=.8;u.vy*=.8;u.order={kind:'hold',x:u.x,y:u.y,ai:o.ai};return true;}
  const a=Math.atan2(p.y-u.y,p.x-u.x),turn=angleDelta(u.angle,a);u.angle+=clamp(turn,-turnRates[u.k]*dt,turnRates[u.k]*dt);
  let speed=Math.min(t.v,smartForm?(o.marchSpeed||Infinity):Infinity)*(.65+.35*u.stamina/100)*(fallBack?.9:1);if(Math.abs(turn)>1.1)speed*=.25;if(u.stagger>0)speed=0;if(p.direct)speed=Math.min(speed,dist(u,o)*5);
