@@ -292,13 +292,26 @@ const objectiveTarget=90;
 function resetObjectives(){
  objectives=[];victoryPoints=[0,0];nextReserve=30;reserveWave=0;reinforcements=[0,0];objectiveAssignments.clear();nextObjectivePlan=0;
  if(battleRules!=='conquest')return;
- const radius=W>=4500?125:W>900?85:52,mask=navMask(24);
+ const radius=W>=4500?125:W>900?85:52;
+ const clear=(x,y,pad)=>x>=radius&&x<=W-radius&&y>=radius&&y<=H-radius&&!obstacles.some(o=>o.hp>0&&Math.hypot(Math.max(0,Math.abs(o.x-x)-o.w/2),Math.max(0,Math.abs(o.y-y)-o.h/2))<pad);
+ const add=(x,y)=>objectives.push({x,y,r:radius,label:String.fromCharCode(65+objectives.length),control:0,owner:-1,contested:false,presence:[0,0]});
+ // Prefer three centerline flags. If a river, wall or mountain makes that impossible,
+ // use four mirrored flags on both sides of the axis instead of breaking ties leftward.
+ const step=Math.max(5,Math.floor(CELL/2));
  for(let i=0;i<3;i++){
-   const x=W*.5,y=H*(.22+.28*i);let best=null,score=Infinity;
-   for(let k=0;k<N;k++){if(mask[k])continue;const p=gridPoint(k);if(p.x<radius||p.x>W-radius||p.y<radius||p.y>H-radius||objectives.some(o=>dist(o,p)<radius*2.2))continue;
-     if(obstacles.some(o=>o.hp>0&&Math.hypot(Math.max(0,Math.abs(o.x-p.x)-o.w/2),Math.max(0,Math.abs(o.y-p.y)-o.h/2))<radius*.65))continue;
-     const d=Math.abs(p.x-x)*1.15+Math.abs(p.y-y);if(d<score){best=p;score=d;}
-   }if(best)objectives.push({...best,r:radius,label:String.fromCharCode(65+i),control:0,owner:-1,contested:false,presence:[0,0]});
+   const desired=H*(.22+.28*i);let best=null,score=Infinity;
+   for(let y=radius;y<=H-radius;y+=step){if(!clear(W/2,y,Math.min(26,radius*.5))||objectives.some(o=>Math.abs(o.y-y)<radius*2.2))continue;const d=Math.abs(y-desired);if(d<score){best=y;score=d;}}
+   if(best!==null)add(W/2,best);
+ }
+ if(objectives.length===3)return;
+ objectives=[];
+ for(const fraction of [.28,.72]){
+   let best=null,score=Infinity;
+   for(let x=radius;x<=W/2-radius*1.1;x+=step)for(let y=radius;y<=H-radius;y+=step){
+     const mirror=W-x;if(!clear(x,y,radius*.65)||!clear(mirror,y,radius*.65)||objectives.some(o=>Math.min(Math.hypot(o.x-x,o.y-y),Math.hypot(o.x-mirror,o.y-y))<radius*2.2))continue;
+     const d=Math.abs(x-W*.42)*1.15+Math.abs(y-H*fraction);if(d<score){best={x,y};score=d;}
+   }
+   if(best){add(best.x,best.y);add(W-best.x,best.y);}
  }
 }
 function objectiveUI(){
@@ -317,7 +330,7 @@ function captureStep(dt){
      if(o.owner===0&&o.control>=0||o.owner===1&&o.control<=0)o.owner=-1;
      if(o.control<=-1)o.owner=0;else if(o.control>=1)o.owner=1;
    }
-   if(o.owner>=0)victoryPoints[o.owner]+=dt;
+   if(o.owner>=0&&!n[1-o.owner])victoryPoints[o.owner]+=dt;
  }
 }
 function objectiveOrders(){
