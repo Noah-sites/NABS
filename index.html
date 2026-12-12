@@ -187,7 +187,22 @@ function bigDemo(){
   for(let i=0;i<4;i++){put(front-270,H*(.20+.20*i),i%2?16:7);put(front-210,H*(.25+.16*i),[10,8,20,9][i]);}
   put(front-100,H*.44,15);put(front-100,H*.56,6);put(front-320,H*.50,19);put(front-235,H*.50,21);
  }
- setup(layout);saved=snapshot();
+ setup([]);
+ // Preserve each army's unit count even on riverbanks and mountain corridors.
+ for(const o of layout){
+   let chosen=null;
+   for(let ring=0;ring<=12&&!chosen;ring++){
+     const candidates=ring===0?[[0,0]]:Array.from({length:16},(_,i)=>{const a=i*Math.PI/8;return [Math.cos(a)*ring*24,Math.sin(a)*ring*24];});
+     for(const [dx,dy] of candidates){
+       const x=clamp(o.x+dx,30,W-30),y=clamp(o.y+dy,30,H-30);
+       if((x<W/2)!==(o.side===0))continue;
+       const u=unit(x,y,o.side,o.k);
+       if(!terrainOverlap(u)&&!units.some(e=>bodyOverlap(e,u))){chosen=u;break;}
+     }
+   }
+   if(chosen)units.push(chosen);
+ }
+ saved=snapshot();refresh();
 }
 function place(x,y){if(mode!=='setup')return;if(erase){let closest=null,best=24;for(let u of units){let d=Math.hypot(u.x-x,u.y-y);if(d<best){closest=u;best=d}}if(closest)units=units.filter(u=>u!==closest);refresh();return}team=x<W/2?0:1;let count=+$('brush').value,cols=Math.ceil(Math.sqrt(count)),rows=Math.ceil(count/cols),gap=Math.max([5,17].includes(pick)?56:18,types[pick].r*2+5);for(let i=0;i<count&&units.length<300;i++){let xx=clamp(x+(i%cols-(cols-1)/2)*gap,18, W-18),yy=clamp(y+(Math.floor(i/cols)-(rows-1)/2)*gap,18,H-18);if(team===0)xx=Math.min(xx,W/2-12);else xx=Math.max(xx,W/2+12);const candidate=unit(xx,yy,team,pick);if(!terrainOverlap(candidate)&&!units.some(u=>bodyOverlap(u,candidate)))units.push(candidate)}refresh()}
 function screenPos(e,el=canvas){const r=el.getBoundingClientRect();return {x:(e.clientX-r.left)*el.width/r.width,y:(e.clientY-r.top)*el.height/r.height};}
