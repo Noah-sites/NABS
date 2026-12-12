@@ -43,10 +43,12 @@ let mapName='grass',obstacles=[],terrainRevision=0,navCache=new Map(),navMasks=n
 const mounted=u=>u.k===5||u.k===17;
 const aimed=t=>t===types[3]||t.aimed;
 const infantry=u=>[0,1,2,4,11,13,18].includes(u.k);
+const bodyPartMemo=new WeakMap();
 function bodyParts(u){
-  if(!mounted(u))return [{x:u.x,y:u.y,r:types[u.k].r}];
-  const c=Math.cos(u.angle),s=Math.sin(u.angle);
-  return horseParts.map(([offset,r])=>({x:u.x+c*offset,y:u.y+s*offset,r}));
+  const horse=mounted(u),angle=horse?u.angle:0,m=bodyPartMemo.get(u);
+  if(m&&m.x===u.x&&m.y===u.y&&m.k===u.k&&m.angle===angle&&m.horse===horse)return m.parts;
+  let parts;if(!horse)parts=[{x:u.x,y:u.y,r:types[u.k].r}];else{const c=Math.cos(angle),s=Math.sin(angle);parts=horseParts.map(([offset,r])=>({x:u.x+c*offset,y:u.y+s*offset,r}));}
+  bodyPartMemo.set(u,{x:u.x,y:u.y,k:u.k,angle,horse,parts});return parts;
 }
 function bodyExtent(u){return mounted(u)?27:types[u.k].r;}
 function bodyGap(a,b){
@@ -59,7 +61,7 @@ function bodyOverlap(a,b){
   if(!mounted(a)&&!mounted(b)){const d=Math.hypot(dx,dy);return d<max?{nx:d>.001?dx/d:1,ny:d>.001?dy/d:0,depth:max-d}:null;}
   let hit=null;
   for(const p of bodyParts(a))for(const q of bodyParts(b)){
-    let x=q.x-p.x,y=q.y-p.y,d=Math.hypot(x,y),depth=p.r+q.r-d;
+    let x=q.x-p.x,y=q.y-p.y,sum=p.r+q.r;if(Math.abs(x)>sum||Math.abs(y)>sum)continue;let d=Math.hypot(x,y),depth=sum-d;
     if(depth>0&&(!hit||depth>hit.depth)){if(d<.0001){x=a.id<b.id?1:-1;y=0;d=1;}hit={nx:x/d,ny:y/d,depth};}
   }
   return hit;
@@ -156,6 +158,7 @@ function terrainOverlap(u){
   return false;
 }
 function resolveTerrain(u){
+  const extent=bodyExtent(u);if(u.x>=extent&&u.x<=W-extent&&u.y>=extent&&u.y<=H-extent&&!terrainCandidates(u).some(o=>o.hp>0&&Math.abs(u.x-o.x)<o.w/2+extent&&Math.abs(u.y-o.y)<o.h/2+extent))return;
   for(let pass=0;pass<3;pass++){let changed=false;for(const p of bodyParts(u)){
     const bx=clamp(p.x,p.r,W-p.r)-p.x,by=clamp(p.y,p.r,H-p.r)-p.y;u.x+=bx;u.y+=by;if(bx||by)changed=true;
     for(const o of terrainCandidates(p)){
@@ -174,7 +177,10 @@ function gridPoint(i){return {x:(i%NX+.5)*CELL,y:(Math.floor(i/NX)+.5)*CELL};}
 function gridIndex(x,y){return clamp(Math.floor(x/CELL),0,NX-1)+clamp(Math.floor(y/CELL),0,NY-1)*NX;}
 function navMask(pad){
   if(navMasks.has(pad))return navMasks.get(pad);
-  const mask=new Uint8Array(N);for(let i=0;i<N;i++){const p=gridPoint(i);mask[i]=obstacles.some(o=>o.hp>0&&Math.abs(p.x-o.x)<o.w/2+pad&&Math.abs(p.y-o.y)<o.h/2+pad)?1:0;}navMasks.set(pad,mask);return mask;
+  const mask=new Uint8Array(N);
+  for(const o of obstacles){if(o.hp<=0)continue;const rx=o.w/2+pad,ry=o.h/2+pad,x0=clamp(Math.floor((o.x-rx)/CELL-.5),0,NX-1),x1=clamp(Math.ceil((o.x+rx)/CELL-.5),0,NX-1),y0=clamp(Math.floor((o.y-ry)/CELL-.5),0,NY-1),y1=clamp(Math.ceil((o.y+ry)/CELL-.5),0,NY-1);
+    for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(Math.abs((x+.5)*CELL-o.x)<rx&&Math.abs((y+.5)*CELL-o.y)<ry)mask[x+y*NX]=1;
+  }navMasks.set(pad,mask);return mask;
 }
 function freeCell(x,y,mask){
   const i=gridIndex(x,y);if(!mask[i])return i;let best=-1,d=Infinity;for(let k=0;k<N;k++){if(mask[k])continue;const p=gridPoint(k),dd=(x-p.x)**2+(y-p.y)**2;if(dd<d){d=dd;best=k;}}return best;
@@ -361,7 +367,7 @@ function weaponClash(u){
   if(u.clashCD>0)return false;
   const a=activeBlade(u);if(!a)return false;
   for(const e of units){
-    if(e===u||e.side===u.side||e.h<=0||e.clashCD>0||dist(u,e)>100)continue;
+    if(e===u||e.side===u.side||e.h<=0||e.clashCD>0||Math.abs(u.x-e.x)>100||Math.abs(u.y-e.y)>100||dist(u,e)>100)continue;
     const b=activeBlade(e);if(!b||!bladesTouch(a,b))continue;
     // Heavy weapons are harder to deflect, but both weapons visibly recoil.
     const weight=x=>x.k===15?5:x.k===6?4:x.k===5?2.8:x.k===11?2:1;
@@ -1166,6 +1172,7 @@ for(const p of shots){
   let hit=null,first=Infinity;const obstruction=blocker(x,y,x+dx,y+dy,p.t.splash?3:1.5,true);
   for(const e of units){
     if(e.h<=0||e.side===p.side||e.id===p.owner||e.routed)continue;
+    const extent=bodyExtent(e)+(p.t.splash?3:1.5);if(e.x<Math.min(x,x+dx)-extent||e.x>Math.max(x,x+dx)+extent||e.y<Math.min(y,y+dy)-extent||e.y>Math.max(y,y+dy)+extent)continue;
     for(const part of bodyParts(e)){const rr=part.r+(p.t.splash?3:1.5),ox=x-part.x,oy=y-part.y,c=ox*ox+oy*oy-rr*rr,b=ox*dx+oy*dy,disc=b*b-len*c;
     if(c<=0){if(first>0){first=0;hit=e;}continue;}
     if(disc<0||len<=0)continue;
