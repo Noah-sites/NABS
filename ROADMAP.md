@@ -1,0 +1,31 @@
+# NABS Development Roadmap
+
+## Vision
+A miniature medieval Total War-style tactical strategy game with the physics-driven sandbox of Totally Accurate Battle Simulator. A smaller, well-commanded army should be able to beat a larger army. Retain the top-down dot-based presentation and standalone sandbox.
+
+## Current baseline
+- v0.10: 22 unit types, morale, stamina, formation cohesion, shields, cavalry, elevation, friendly fire and siege mechanics.
+- v0.10.1: 12 battlefields, including five grand maps, zoom/pan/minimap, balanced demo deployment and scalable navigation.
+
+## Planned releases
+| Version | Scope | Status |
+| --- | --- | --- |
+| 0.11 | General mode: live selection and move, attack, hold and retreat orders; preserve autonomous sandbox mode | Next |
+| 0.12 | Advanced formations, battalion selection, grouping and formation movement | Planned |
+| 0.13 | Intelligent enemy generals: flanking, defensive positioning and tactical reactions | Planned |
+| 0.14 | Battlefield objectives and reinforcements | Planned |
+| 0.15 | Castle construction and custom map editor | Planned |
+| 0.16 | Army customization and saved armies | Planned |
+| 0.17 | Factions and unique troops | Planned |
+| 0.18 | Campaign world map, territories and army movement | Planned |
+| 0.19 | Economy, recruitment and diplomacy | Planned |
+| 1.0 | Integrated kingdom conquest with tactical battles | Planned |
+
+## Development process (standing instruction)
+After **every update**, return to this roadmap: record the actual changes, version, commit, tests, known issues and next step. Show the updated roadmap or relevant remaining milestones in the release check-in. Revisit the battlefield maps as a regression checkpoint after each update as well: verify placement, terrain, pathfinding, camera and minimap, including large maps. Do not expand scope arbitrarily or mark untested work as verified. Preserve existing sandbox behavior, mobile usability, and performance; test and refine each wave before moving on.
+
+Build combat and tactical systems before campaign systems. Keep Sandbox, General and Campaign as distinct modes sharing the same simulation engine.
+
+## Release log
+- v0.10.1 — Grand Battlefields; final commit `5053176`. All 12 maps passed initial simulated checks; five new maps passed 10-second simulations and balanced deployment checks. Actual mobile/browser performance remains unverified. The 300-unit cap remains.
+- Roadmap recorded following the v0.10.1 update. Next: v0.11 General mode.
