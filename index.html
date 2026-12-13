@@ -639,8 +639,9 @@ function formationUI(){
  }
 }
 $('formationAll').onclick=selectFormationArmy;$('formationMulti').onclick=()=>{formationMulti=!formationMulti;formationUI();};$('formationPrev').onclick=()=>turnFormationPage(-1);$('formationNext').onclick=()=>turnFormationPage(1);
-function formationKey(e){if(!generalLive()||e.repeat||e.altKey||e.target?.isContentEditable||['INPUT','SELECT','TEXTAREA','BUTTON'].includes(e.target?.tagName)||$('roadmapDialog').open)return false;
- if(e.key==='0'){selectFormationArmy();e.preventDefault();return true;}if(/^[1-8]$/.test(e.key)){selectFormation(Number(e.key)-1,formationMulti||e.ctrlKey||e.shiftKey||e.metaKey);e.preventDefault();return true;}return false;
+function formationKey(e){if(!generalLive()||e.repeat||e.altKey||e.target?.isContentEditable||['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName)||$('roadmapDialog').open)return false;
+ const key=/^Digit[0-8]$/.test(e.code||'')?e.code.slice(-1):e.key;
+ if(key==='0'){selectFormationArmy();e.preventDefault();return true;}if(/^[1-8]$/.test(key)){selectFormation(Number(key)-1,formationMulti||e.ctrlKey||e.shiftKey||e.metaKey);e.preventDefault();return true;}return false;
 }
 document.addEventListener('keydown',formationKey);
 function generalUI(){const live=generalLive(),g=gameMode==='general',chosen=selectedUnits(),enabled=live&&chosen.length>0;aiUI();groupUI(chosen);formationUI();
